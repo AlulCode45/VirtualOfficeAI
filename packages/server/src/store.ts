@@ -33,6 +33,11 @@ export class OfficeStore {
   private tasks = new Map<string, TaskRun>();
   private conversationToRole = new Map<string, string>();
   private doneTimers = new Map<string, NodeJS.Timeout>();
+  private onAgentCooldown?: (agent: AgentRuntimeState) => void;
+
+  public setOnAgentCooldown(cb: (agent: AgentRuntimeState) => void): void {
+    this.onAgentCooldown = cb;
+  }
 
   constructor(workspaceRoot: string, dataDir?: string, appRoot?: string) {
     this.workspaceRoot = workspaceRoot;
@@ -637,20 +642,25 @@ export class OfficeStore {
       clearTimeout(prev);
       this.doneTimers.delete(agentId);
     }
-    if (state === "done") {
+    const delayMs = state === "done" ? 5000 : state === "talking" ? 4500 : state === "error" ? 8000 : 0;
+    if (delayMs > 0) {
       const timer = setTimeout(() => {
         const current = this.agents.get(agentId);
-        if (current && current.state === "done") {
-          this.agents.set(agentId, {
+        if (current && current.state === state) {
+          const idleAgent: AgentRuntimeState = {
             ...current,
             state: "idle",
+            currentTaskId: null,
             currentTool: null,
             speechText: null,
+            targetRoleId: null,
             updatedAt: new Date().toISOString()
-          });
+          };
+          this.agents.set(agentId, idleAgent);
+          this.onAgentCooldown?.(idleAgent);
         }
         this.doneTimers.delete(agentId);
-      }, 5000);
+      }, delayMs);
       timer.unref();
       this.doneTimers.set(agentId, timer);
     }

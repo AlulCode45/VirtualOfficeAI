@@ -87,6 +87,10 @@ export function createBridgeServer(options: BridgeServerOptions) {
     }
   };
 
+  store.setOnAgentCooldown(() => {
+    broadcast({ type: "snapshot", data: store.getSnapshot() });
+  });
+
   const orchestrator = new TaskOrchestrator(options.workspaceRoot, store, broadcast);
 
   const server = http.createServer(async (req, res) => {
