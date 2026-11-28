@@ -755,7 +755,7 @@ export const App: React.FC = () => {
                         )}
                       </div>
                       {t.outputLog && (
-                        <pre className="live-output-box">{t.outputLog.slice(-420)}</pre>
+                        <pre className="live-output-box">{t.outputLog}</pre>
                       )}
                     </div>
                   ))}
@@ -892,7 +892,7 @@ export const App: React.FC = () => {
                           ))}
                         </div>
                       )}
-                      {t.outputLog && <pre className="live-output-box">{t.outputLog.slice(-360)}</pre>}
+                      {t.outputLog && <pre className="live-output-box">{t.outputLog}</pre>}
                       {t.summary && !t.outputLog && <p className="feedback feedback-ok">{t.summary}</p>}
                       {t.errorMessage && <p className="feedback feedback-err">{t.errorMessage}</p>}
                       <div className="srv-meta">
