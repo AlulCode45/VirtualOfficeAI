@@ -1,5 +1,6 @@
 import type { AgentState } from "@vo/shared";
 import { GRID_COLS, GRID_ROWS, ROLE_STATIONS, SERVER_RACK_BOUNDS, TILE_SIZE } from "./pathfinding";
+import { getThemePalette, type OfficeTheme } from "./officeAtmosphere";
 
 export type LightingMode = "day" | "night";
 
@@ -8,10 +9,14 @@ function px(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
   ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
 }
 
-function drawWoodFloor(ctx: CanvasRenderingContext2D, w: number, h: number, isNight: boolean) {
-  const baseA = isNight ? "#3A3128" : "#DFC5A0";
-  const baseB = isNight ? "#332B23" : "#D6B88E";
-  const seam = isNight ? "#262019" : "#BE9D72";
+function drawWoodFloor(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  baseA: string,
+  baseB: string,
+  seam: string
+) {
 
   px(ctx, 0, 96, w, h - 96, baseA);
   for (let row = 3; row < GRID_ROWS; row++) {
@@ -188,10 +193,14 @@ function drawPixelDesk(
   px(ctx, x + 12, y + 14, 14, 18, "#F59E0B");
 }
 
-export function buildOfficeBackgroundCanvas(mode: LightingMode): HTMLCanvasElement {
+export function buildOfficeBackgroundCanvas(
+  mode: LightingMode,
+  theme: OfficeTheme = "oak"
+): HTMLCanvasElement {
   const w = GRID_COLS * TILE_SIZE;
   const h = GRID_ROWS * TILE_SIZE;
   const isNight = mode === "night";
+  const pal = getThemePalette(theme, isNight);
 
   const off = document.createElement("canvas");
   off.width = w;
@@ -200,69 +209,29 @@ export function buildOfficeBackgroundCanvas(mode: LightingMode): HTMLCanvasEleme
   ctx.imageSmoothingEnabled = false;
 
   // 1. Wood floor
-  drawWoodFloor(ctx, w, h, isNight);
+  drawWoodFloor(ctx, w, h, pal.floorA, pal.floorB, pal.floorSeam);
 
   // 2. Department carpet zones
-  drawCarpetZone(
-    ctx,
-    1,
-    3,
-    10,
-    7,
-    isNight ? "#243042" : "#D6E2EE",
-    isNight ? "#1E293B" : "#9BB3CA",
-    "EXECUTIVE (OWNER)",
-    isNight ? "#93C5FD" : "#1E3A5F"
-  );
-  drawCarpetZone(
-    ctx,
-    12,
-    3,
-    11,
-    7,
-    isNight ? "#1D3534" : "#CFE5E1",
-    isNight ? "#134E4A" : "#8BBDB4",
-    "PM & PLANNING HUB",
-    isNight ? "#5EEAD4" : "#0F766E"
-  );
-  drawCarpetZone(
-    ctx,
-    24,
-    3,
-    10,
-    7,
-    isNight ? "#3A2F24" : "#EFE2CD",
-    isNight ? "#57412D" : "#D0B48C",
-    "PANTRY & COFFEE",
-    isNight ? "#FCD34D" : "#92400E"
-  );
+  drawCarpetZone(ctx, 1, 3, 10, 7, pal.zones.exec[0], pal.zones.exec[1], "EXECUTIVE (OWNER)", pal.zones.exec[2]);
+  drawCarpetZone(ctx, 12, 3, 11, 7, pal.zones.pm[0], pal.zones.pm[1], "PM & PLANNING HUB", pal.zones.pm[2]);
+  drawCarpetZone(ctx, 24, 3, 10, 7, pal.zones.pantry[0], pal.zones.pantry[1], "PANTRY & COFFEE", pal.zones.pantry[2]);
   drawCarpetZone(
     ctx,
     1,
     12,
     21,
     8,
-    isNight ? "#1E293B" : "#D5E3F3",
-    isNight ? "#334155" : "#94B3D6",
+    pal.zones.eng[0],
+    pal.zones.eng[1],
     "ENGINEERING BAY (FRONTEND & BACKEND)",
-    isNight ? "#60A5FA" : "#1D4ED8"
+    pal.zones.eng[2]
   );
-  drawCarpetZone(
-    ctx,
-    23,
-    12,
-    11,
-    8,
-    isNight ? "#2E2342" : "#E4DCF5",
-    isNight ? "#4C1D95" : "#B5A2DC",
-    "QA & TESTING LAB",
-    isNight ? "#C4B5FD" : "#6D28D9"
-  );
+  drawCarpetZone(ctx, 23, 12, 11, 8, pal.zones.qa[0], pal.zones.qa[1], "QA & TESTING LAB", pal.zones.qa[2]);
 
   // 3. Top Wall (2.5D depth with baseboard & windows)
   px(ctx, 0, 0, w, 96, isNight ? "#1E293B" : "#334155");
-  px(ctx, 0, 8, w, 74, isNight ? "#293548" : "#E5E7EB");
-  px(ctx, 0, 82, w, 14, isNight ? "#1E293B" : "#94A3B8");
+  px(ctx, 0, 8, w, 74, pal.wallBg);
+  px(ctx, 0, 82, w, 14, pal.wallTrim);
   px(ctx, 0, 92, w, 4, "#0F172A");
 
   // Windows with Day Sky or Night Stars

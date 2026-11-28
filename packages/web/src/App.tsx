@@ -11,6 +11,7 @@ import type {
 import { OfficeCanvas } from "./canvas/OfficeCanvas";
 import { getStateMeta } from "./canvas/pixelSprites";
 import type { LightingMode } from "./canvas/pixelOfficeBg";
+import type { OfficeTheme } from "./canvas/officeAtmosphere";
 import { soundEngine, type LocalAudioTrack } from "./audio/soundEngine";
 import { HireRoleModal, MissionModal } from "./components/RoleModals";
 
@@ -46,6 +47,11 @@ export const App: React.FC = () => {
   const [wsStatus, setWsStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
   const [reducedMotion, setReducedMotion] = useState(false);
   const [lightingMode, setLightingMode] = useState<LightingMode>("day");
+  const [officeTheme, setOfficeTheme] = useState<OfficeTheme>("oak");
+  const [followRoleId, setFollowRoleId] = useState<string | null>(null);
+  const [cameraActive, setCameraActive] = useState(false);
+  const [cameraResetSeq, setCameraResetSeq] = useState(0);
+  const [toast, setToast] = useState<string | null>(null);
 
   // Floating command card state
   const [prompt, setPrompt] = useState("");
@@ -196,6 +202,24 @@ export const App: React.FC = () => {
     [tasks]
   );
 
+  const taskCounts = useMemo(
+    () => ({
+      queued: tasks.filter((t) => t.status === "queued").length,
+      running: runningTaskCount,
+      completed: tasks.filter((t) => t.status === "completed").length
+    }),
+    [tasks, runningTaskCount]
+  );
+
+  const cycleTheme = () => {
+    setOfficeTheme((t) => (t === "oak" ? "cyber" : t === "cyber" ? "matcha" : "oak"));
+  };
+
+  const triggerToast = (text: string) => {
+    setToast(text);
+    window.setTimeout(() => setToast((cur) => (cur === text ? null : cur)), 2000);
+  };
+
   const totalTrackedTokens = useMemo(
     () => tasks.reduce((sum, t) => sum + (Number(t.totalTokens) || 0), 0),
     [tasks]
@@ -306,11 +330,14 @@ export const App: React.FC = () => {
       <OfficeCanvas
         roles={roles}
         agents={agents}
-        runningTaskCount={runningTaskCount}
+        taskCounts={taskCounts}
         selectedRoleId={selectedRoleId}
+        followRoleId={followRoleId}
         serverRackOpen={showServerRack}
         reducedMotion={reducedMotion}
         lightingMode={lightingMode}
+        officeTheme={officeTheme}
+        cameraResetSeq={cameraResetSeq}
         onSelectRole={(id) => {
           setSelectedRoleId((prev) => (prev === id ? null : id));
           if (id) {
@@ -323,7 +350,30 @@ export const App: React.FC = () => {
           setSelectedRoleId(null);
           setShowFeed(false);
         }}
+        onPetCat={() => {
+          soundEngine.playHandoff();
+          triggerToast("Mochi purrs! ♥");
+        }}
+        onCameraActiveChange={(active) => {
+          setCameraActive(active);
+          if (active && followRoleId) setFollowRoleId(null);
+        }}
       />
+
+      {toast && <div className="hud-toast">{toast}</div>}
+
+      {(cameraActive || followRoleId) && (
+        <button
+          type="button"
+          className="hud-reset-cam"
+          onClick={() => {
+            setFollowRoleId(null);
+            setCameraResetSeq((n) => n + 1);
+          }}
+        >
+          Reset Cam {followRoleId ? `(Following ${followRoleId.toUpperCase()})` : ""}
+        </button>
+      )}
 
       {/* HUD Top-Left: Minimal Floating Status Pill */}
       <div className="hud-top-left">
@@ -364,6 +414,19 @@ export const App: React.FC = () => {
         >
           <span className="orb-icon">&#9733;</span>
           <span className="orb-label">Mission</span>
+        </button>
+
+        <button
+          type="button"
+          className="hud-orb"
+          onClick={cycleTheme}
+          title="Ganti Tema Interior Kantor (Warm Oak / Cyberpunk / Matcha)"
+          aria-label="Switch Office Theme"
+        >
+          <span className="orb-icon">&#9672;</span>
+          <span className="orb-label">
+            {officeTheme === "oak" ? "Oak" : officeTheme === "cyber" ? "Cyber" : "Matcha"}
+          </span>
         </button>
 
         <button
@@ -564,6 +627,16 @@ export const App: React.FC = () => {
               </div>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <button
+                type="button"
+                className={`srv-chip ${followRoleId === selectedRole.roleId ? "active" : ""}`}
+                onClick={() =>
+                  setFollowRoleId((cur) => (cur === selectedRole.roleId ? null : selectedRole.roleId))
+                }
+                title="Kamera ikuti karakter ini secara sinematik"
+              >
+                {followRoleId === selectedRole.roleId ? "FOLLOWING" : "FOLLOW CAM"}
+              </button>
               <span
                 className="mini-badge"
                 style={{

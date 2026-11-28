@@ -30,17 +30,32 @@ import {
   SERVER_CHECK_SPOT,
   SOCIAL_PAIR_SPOTS
 } from "./idleSocial";
+import {
+  createInitialCat,
+  drawLivingAtmosphere,
+  drawLiveWhiteboard,
+  drawTvPulse,
+  drawWallClock,
+  updateAndDrawOfficeCat,
+  type OfficeCatState,
+  type OfficeTheme
+} from "./officeAtmosphere";
 
 interface OfficeCanvasProps {
   roles: RoleProfile[];
   agents: AgentRuntimeState[];
-  runningTaskCount: number;
+  taskCounts: { queued: number; running: number; completed: number };
   selectedRoleId: string | null;
+  followRoleId: string | null;
   serverRackOpen: boolean;
   reducedMotion: boolean;
   lightingMode: LightingMode;
+  officeTheme: OfficeTheme;
+  cameraResetSeq: number;
   onSelectRole: (roleId: string | null) => void;
   onClickServerRack: () => void;
+  onPetCat: () => void;
+  onCameraActiveChange: (active: boolean) => void;
 }
 
 interface AgentMotion {
@@ -99,26 +114,48 @@ const WALK_SPEED_PX_SEC = 135;
 export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
   roles,
   agents,
-  runningTaskCount,
+  taskCounts,
   selectedRoleId,
+  followRoleId,
   serverRackOpen,
   reducedMotion,
   lightingMode,
+  officeTheme,
+  cameraResetSeq,
   onSelectRole,
-  onClickServerRack
+  onClickServerRack,
+  onPetCat,
+  onCameraActiveChange
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const bgCacheRef = useRef<Record<LightingMode, HTMLCanvasElement | null>>({
-    day: null,
-    night: null
-  });
+  const bgCacheRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
   const motionsRef = useRef<Map<string, AgentMotion>>(new Map());
   const ticketsRef = useRef<FlyingTicket[]>([]);
   const particlesRef = useRef<Particle[]>([]);
   const socialSessionRef = useRef<ActiveSocialSession | null>(null);
   const nextSocialAtRef = useRef<number>(performance.now() + 3500);
+  const catRef = useRef<OfficeCatState>(createInitialCat());
+  const camRef = useRef({ zoom: 1, panX: 0, panY: 0, targetZoom: 1, targetPanX: 0, targetPanY: 0 });
+  const dragRef = useRef<{ active: boolean; moved: boolean; startX: number; startY: number; origPanX: number; origPanY: number }>({
+    active: false,
+    moved: false,
+    startX: 0,
+    startY: 0,
+    origPanX: 0,
+    origPanY: 0
+  });
   const [hoveredRoleId, setHoveredRoleId] = useState<string | null>(null);
   const [hoveredServerRack, setHoveredServerRack] = useState(false);
+
+  // Reset camera when requested
+  useEffect(() => {
+    if (cameraResetSeq > 0) {
+      camRef.current.targetZoom = 1;
+      camRef.current.targetPanX = 0;
+      camRef.current.targetPanY = 0;
+      onCameraActiveChange(false);
+    }
+  }, [cameraResetSeq, onCameraActiveChange]);
 
   // Sync incoming realtime agent state transitions -> pathfinding, flying tickets, confetti
   useEffect(() => {
@@ -227,8 +264,9 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    if (!bgCacheRef.current[lightingMode]) {
-      bgCacheRef.current[lightingMode] = buildOfficeBackgroundCanvas(lightingMode);
+    const cacheKey = `${lightingMode}:${officeTheme}`;
+    if (!bgCacheRef.current.has(cacheKey)) {
+      bgCacheRef.current.set(cacheKey, buildOfficeBackgroundCanvas(lightingMode, officeTheme));
     }
 
     let rafId = 0;
@@ -246,15 +284,44 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
         canvas.height = targetH;
       }
 
+      // Smooth Cinematic Camera follow & lerp
+      const cam = camRef.current;
+      if (followRoleId) {
+        const fm = motionsRef.current.get(followRoleId);
+        if (fm) {
+          cam.targetZoom = 1.5;
+          cam.targetPanX = CANVAS_W / 2 - fm.x;
+          cam.targetPanY = CANVAS_H / 2 - (fm.y - 20);
+        }
+      }
+      const lerp = reducedMotion ? 1 : Math.min(1, dt * 8);
+      cam.zoom += (cam.targetZoom - cam.zoom) * lerp;
+      cam.panX += (cam.targetPanX - cam.panX) * lerp;
+      cam.panY += (cam.targetPanY - cam.panY) * lerp;
+
       ctx.save();
       ctx.scale(dpr, dpr);
       ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
 
-      // Layer 0: Cached Pixel Art Office Background (Day or Night)
-      const bg = bgCacheRef.current[lightingMode];
+      // Apply camera transform around center
+      ctx.translate(CANVAS_W / 2, CANVAS_H / 2);
+      ctx.scale(cam.zoom, cam.zoom);
+      ctx.translate(-CANVAS_W / 2 + cam.panX, -CANVAS_H / 2 + cam.panY);
+
+      // Layer 0: Cached Pixel Art Office Background (Day/Night + Theme)
+      const bg = bgCacheRef.current.get(cacheKey);
       if (bg) {
         ctx.drawImage(bg, 0, 0);
       }
+
+      const activeAgentsCount = agents.filter((a) => a.state !== "idle").length;
+
+      // Living Window Weather, Coffee Steam, Realtime Clock, Kanban Whiteboard, & TV Pulse
+      drawLivingAtmosphere(ctx, lightingMode, now, reducedMotion);
+      drawWallClock(ctx, now);
+      drawLiveWhiteboard(ctx, taskCounts);
+      drawTvPulse(ctx, activeAgentsCount, now, reducedMotion);
 
       const roleById = new Map(roles.map((r) => [r.roleId, r]));
       const agentByRoleId = new Map(agents.map((a) => [a.roleId, a]));
@@ -482,13 +549,12 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
       }
 
       // Interactive Server Rack inside the office (Y-sorted with desks & characters)
-      const activeAgentsCount = agents.filter((a) => a.state !== "idle").length;
       const errorAgentsCount = agents.filter((a) => a.state === "error").length;
       drawables.push({
         sortY: SERVER_RACK_BOUNDS.y + SERVER_RACK_BOUNDS.h,
         draw: () =>
           drawServerRack(ctx, {
-            runningCount: runningTaskCount,
+            runningCount: taskCounts.running,
             activeAgentsCount,
             errorCount: errorAgentsCount,
             timeMs: now,
@@ -496,6 +562,13 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
             hovered: hoveredServerRack,
             selected: serverRackOpen
           })
+      });
+
+      // Office Cat ("Mochi") Y-sorted inside the office!
+      const cat = catRef.current;
+      drawables.push({
+        sortY: cat.y + 4,
+        draw: () => updateAndDrawOfficeCat(ctx, cat, dt, now, reducedMotion)
       });
 
       drawables.sort((a, b) => a.sortY - b.sortY);
@@ -550,15 +623,25 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
 
     rafId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(rafId);
-  }, [roles, agents, runningTaskCount, selectedRoleId, hoveredRoleId, hoveredServerRack, serverRackOpen, reducedMotion, lightingMode]);
+  }, [roles, agents, taskCounts, selectedRoleId, followRoleId, hoveredRoleId, hoveredServerRack, serverRackOpen, reducedMotion, lightingMode, officeTheme]);
 
   const toCanvasCoords = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
+    // Account for object-fit: contain letterbox if any
+    const scaleFit = Math.min(rect.width / CANVAS_W, rect.height / CANVAS_H);
+    const drawW = CANVAS_W * scaleFit;
+    const drawH = CANVAS_H * scaleFit;
+    const offX = rect.left + (rect.width - drawW) / 2;
+    const offY = rect.top + (rect.height - drawH) / 2;
+
+    const screenX = (clientX - offX) / scaleFit;
+    const screenY = (clientY - offY) / scaleFit;
+    const cam = camRef.current;
     return {
-      mx: ((clientX - rect.left) / rect.width) * CANVAS_W,
-      my: ((clientY - rect.top) / rect.height) * CANVAS_H
+      mx: (screenX - CANVAS_W / 2) / cam.zoom + CANVAS_W / 2 - cam.panX,
+      my: (screenY - CANVAS_H / 2) / cam.zoom + CANVAS_H / 2 - cam.panY
     };
   };
 
@@ -569,6 +652,11 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
       my >= SERVER_RACK_BOUNDS.y - 24 &&
       my <= SERVER_RACK_BOUNDS.y + SERVER_RACK_BOUNDS.h + 8
     );
+  };
+
+  const isPointOnCat = (mx: number, my: number): boolean => {
+    const cat = catRef.current;
+    return Math.hypot(mx - cat.x, my - (cat.y - 8)) <= 24;
   };
 
   const findRoleAtPoint = (mx: number, my: number): string | null => {
@@ -587,24 +675,65 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
       <canvas
         ref={canvasRef}
         className="office-canvas"
-        style={{ cursor: hoveredRoleId || hoveredServerRack ? "pointer" : "default", imageRendering: "pixelated" }}
+        style={{
+          cursor: dragRef.current.active ? "grabbing" : hoveredRoleId || hoveredServerRack ? "pointer" : "grab",
+          imageRendering: "pixelated"
+        }}
+        onWheel={(e) => {
+          e.preventDefault();
+          const cam = camRef.current;
+          const next = Math.max(0.9, Math.min(2.2, cam.targetZoom - e.deltaY * 0.0012));
+          cam.targetZoom = next;
+          onCameraActiveChange(Math.abs(next - 1) > 0.05 || Math.abs(cam.targetPanX) > 4 || Math.abs(cam.targetPanY) > 4);
+        }}
+        onMouseDown={(e) => {
+          dragRef.current = {
+            active: true,
+            moved: false,
+            startX: e.clientX,
+            startY: e.clientY,
+            origPanX: camRef.current.targetPanX,
+            origPanY: camRef.current.targetPanY
+          };
+        }}
         onMouseMove={(e) => {
+          if (dragRef.current.active) {
+            const dx = e.clientX - dragRef.current.startX;
+            const dy = e.clientY - dragRef.current.startY;
+            if (Math.hypot(dx, dy) > 5) {
+              dragRef.current.moved = true;
+              const cam = camRef.current;
+              cam.targetPanX = Math.max(-360, Math.min(360, dragRef.current.origPanX + dx / cam.zoom));
+              cam.targetPanY = Math.max(-240, Math.min(240, dragRef.current.origPanY + dy / cam.zoom));
+              onCameraActiveChange(true);
+            }
+            return;
+          }
           const pt = toCanvasCoords(e.clientX, e.clientY);
           if (!pt) return;
           const hitRole = findRoleAtPoint(pt.mx, pt.my);
           setHoveredRoleId(hitRole);
-          setHoveredServerRack(!hitRole && isPointInServerRack(pt.mx, pt.my));
+          setHoveredServerRack(!hitRole && (isPointInServerRack(pt.mx, pt.my) || isPointOnCat(pt.mx, pt.my)));
+        }}
+        onMouseUp={() => {
+          dragRef.current.active = false;
         }}
         onMouseLeave={() => {
+          dragRef.current.active = false;
           setHoveredRoleId(null);
           setHoveredServerRack(false);
         }}
         onClick={(e) => {
+          if (dragRef.current.moved) return;
           const pt = toCanvasCoords(e.clientX, e.clientY);
           if (!pt) return;
           const hitRole = findRoleAtPoint(pt.mx, pt.my);
           if (hitRole) {
             onSelectRole(hitRole);
+          } else if (isPointOnCat(pt.mx, pt.my)) {
+            catRef.current.petHeartsUntil = performance.now() + 1400;
+            catRef.current.sleeping = false;
+            onPetCat();
           } else if (isPointInServerRack(pt.mx, pt.my)) {
             onClickServerRack();
           } else {
