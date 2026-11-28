@@ -10,6 +10,7 @@ interface WorkTimelinePanelProps {
   events: OfficeEvent[];
   onCancelTask: (taskId: string) => void;
   onReplyTask: (taskId: string, reply: string) => Promise<void>;
+  onRetryTask: (task: TaskRun) => void;
   onClose: () => void;
   onReplayStarted: (msg: string) => void;
 }
@@ -32,6 +33,7 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
   events,
   onCancelTask,
   onReplyTask,
+  onRetryTask,
   onClose,
   onReplayStarted
 }) => {
@@ -40,6 +42,7 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replyingTaskId, setReplyingTaskId] = useState<string | null>(null);
   const [openFollowUpId, setOpenFollowUpId] = useState<string | null>(null);
+  const [copiedLogId, setCopiedLogId] = useState<string | null>(null);
   const [, setTick] = useState(0);
 
   const submitReply = async (taskId: string, text: string) => {
@@ -267,6 +270,19 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
                           Stop
                         </button>
                       )}
+                      {(t.status === "failed" || t.status === "cancelled") && (
+                        <button
+                          type="button"
+                          className="btn-ghost-xs"
+                          title="Jalankan ulang tugas ini"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRetryTask(t);
+                          }}
+                        >
+                          ↻ Ulangi
+                        </button>
+                      )}
                       <span className="cmd-sub">{isOpen ? "▾" : "▸"}</span>
                     </div>
                   </div>
@@ -293,7 +309,23 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
                       {/* Stage 3: Live Execution Logs */}
                       {t.logs && t.logs.length > 0 && (
                         <div className="exec-log-box">
-                          <div className="exec-log-head">LOG EKSEKUSI ({t.logs.length})</div>
+                          <div className="exec-log-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                            <span>LOG EKSEKUSI ({t.logs.length})</span>
+                            <button
+                              type="button"
+                              className="btn-ghost-xs"
+                              onClick={() => {
+                                const text = (t.logs ?? [])
+                                  .map((l) => `[${l.ts.slice(11, 19)}] [${l.kind.toUpperCase()}] ${l.text}`)
+                                  .join("\n");
+                                navigator.clipboard?.writeText(text).catch(() => {});
+                                setCopiedLogId(t.taskId);
+                                window.setTimeout(() => setCopiedLogId((c) => (c === t.taskId ? null : c)), 1500);
+                              }}
+                            >
+                              {copiedLogId === t.taskId ? "✓ Copied" : "Copy Log"}
+                            </button>
+                          </div>
                           <div className="exec-log-lines">
                             {t.logs.map((entry, li) => (
                               <div key={li} className={`exec-log-line log-${entry.kind}`}>

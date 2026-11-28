@@ -72,6 +72,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     fetchModels(false);
   }, []);
 
+  useEffect(() => {
+    setRoleDrafts((prev) => {
+      const next: typeof prev = {};
+      for (const r of roles) {
+        next[r.roleId] = prev[r.roleId] ?? {
+          defaultModel: r.defaultModel || "default",
+          defaultEffort: r.defaultEffort || "low",
+          executionMode: r.executionMode || "auto"
+        };
+      }
+      return next;
+    });
+  }, [roles]);
+
   const handleSaveGlobal = async () => {
     setSaving(true);
     try {

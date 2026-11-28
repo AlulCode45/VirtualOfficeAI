@@ -39,16 +39,43 @@ export const App: React.FC = () => {
   const [skillDraft, setSkillDraft] = useState("");
   const [skillSaving, setSkillSaving] = useState(false);
 
-  // Audio & Atmosphere
+  // Audio & Atmosphere (persisted in localStorage)
   const [musicOn, setMusicOn] = useState(false);
-  const [sfxOn, setSfxOn] = useState(true);
-  const [volume, setVolume] = useState(0.28);
+  const [sfxOn, setSfxOn] = useState<boolean>(() => {
+    try {
+      const v = localStorage.getItem("vo_sfx_on");
+      return v === null ? true : v === "true";
+    } catch {
+      return true;
+    }
+  });
+  const [volume, setVolume] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem("vo_volume"));
+      return Number.isFinite(v) && v >= 0 && v <= 0.8 ? v : 0.28;
+    } catch {
+      return 0.28;
+    }
+  });
   const [audioSource, setAudioSource] = useState("synth");
   const [localTracks, setLocalTracks] = useState<LocalAudioTrack[]>([]);
   const [wsStatus, setWsStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
   const [reducedMotion, setReducedMotion] = useState(false);
-  const [lightingMode, setLightingMode] = useState<LightingMode>("day");
-  const [officeTheme, setOfficeTheme] = useState<OfficeTheme>("oak");
+  const [lightingMode, setLightingMode] = useState<LightingMode>(() => {
+    try {
+      return localStorage.getItem("vo_lighting") === "night" ? "night" : "day";
+    } catch {
+      return "day";
+    }
+  });
+  const [officeTheme, setOfficeTheme] = useState<OfficeTheme>(() => {
+    try {
+      const t = localStorage.getItem("vo_theme");
+      return t === "cyber" || t === "matcha" || t === "oak" ? t : "oak";
+    } catch {
+      return "oak";
+    }
+  });
   const [followRoleId, setFollowRoleId] = useState<string | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraResetSeq, setCameraResetSeq] = useState(0);
@@ -58,6 +85,7 @@ export const App: React.FC = () => {
   const [prompt, setPrompt] = useState("");
   const [effort, setEffort] = useState<EffortLevel>("low");
   const [sending, setSending] = useState(false);
+  const cmdInputRef = useRef<HTMLInputElement | null>(null);
   const reconnectTimer = useRef<number | null>(null);
 
   const triggerToast = (text: string) => {
@@ -67,6 +95,11 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        cmdInputRef.current?.focus();
+        return;
+      }
       if (e.key === "Escape") {
         setShowAudio(false);
         setShowHire(false);
@@ -91,14 +124,21 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     soundEngine.setMode(lightingMode);
+    try { localStorage.setItem("vo_lighting", lightingMode); } catch {}
   }, [lightingMode]);
 
   useEffect(() => {
+    try { localStorage.setItem("vo_theme", officeTheme); } catch {}
+  }, [officeTheme]);
+
+  useEffect(() => {
     soundEngine.setSfxEnabled(sfxOn);
+    try { localStorage.setItem("vo_sfx_on", String(sfxOn)); } catch {}
   }, [sfxOn]);
 
   useEffect(() => {
     soundEngine.setVolume(volume);
+    try { localStorage.setItem("vo_volume", String(volume)); } catch {}
   }, [volume]);
 
   useEffect(() => {
@@ -208,7 +248,7 @@ export const App: React.FC = () => {
       const res = await fetch(`/api/v1/roles/${encodeURIComponent(editingRoleId)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ defaultEffort: effort, skillMarkdown: skillDraft })
+        body: JSON.stringify({ skillMarkdown: skillDraft })
       });
       if (res.ok) {
         triggerToast(`SOP ${editingRoleId.toUpperCase()} tersimpan!`);
@@ -278,6 +318,25 @@ export const App: React.FC = () => {
       triggerToast("Jawaban dikirim — melanjutkan sesi agent!");
     } else {
       triggerToast("Gagal mengirim jawaban ke agent");
+    }
+  };
+
+  const handleRetryTask = async (task: TaskRun) => {
+    const res = await fetch("/api/v1/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        clientRequestId: crypto.randomUUID(),
+        roleId: task.roleId,
+        prompt: task.prompt,
+        effort: task.effort,
+        extraDirs: task.extraDirs
+      })
+    });
+    if (res.ok) {
+      triggerToast(`Mengulangi tugas ${task.roleId.toUpperCase()}...`);
+    } else {
+      triggerToast("Gagal mengulangi tugas");
     }
   };
 
@@ -410,6 +469,7 @@ export const App: React.FC = () => {
           events={events}
           onCancelTask={handleCancelTask}
           onReplyTask={handleReplyTask}
+          onRetryTask={handleRetryTask}
           onClose={() => setShowTimeline(false)}
           onReplayStarted={(m) => {
             setShowTimeline(false);
@@ -474,37 +534,54 @@ export const App: React.FC = () => {
 
       {/* Quick SOP Trainer Modal */}
       {editingRoleId && (
-        <div className="server-rack-modal" style={{ width: "min(520px, calc(100vw - 32px))" }} role="dialog">
-          <div className="popover-head">
-            <strong>Train SOP — {editingRoleId.toUpperCase()}</strong>
-            <button type="button" className="icon-close" onClick={() => setEditingRoleId(null)}>&times;</button>
-          </div>
-          <textarea
-            rows={8}
-            value={skillDraft}
-            onChange={(e) => setSkillDraft(e.target.value)}
-            style={{ fontFamily: "ui-monospace, Menlo, monospace", fontSize: 12 }}
-          />
-          <div className="form-footer">
-            <span className="cmd-sub">Disimpan ke .agents/skills/vo-role-{editingRoleId}/SKILL.md</span>
-            <button type="button" className="btn-primary" disabled={skillSaving} onClick={handleSaveSkill}>
-              {skillSaving ? "Menyimpan..." : "Simpan SOP"}
-            </button>
+        <div className="modal-backdrop" onClick={() => setEditingRoleId(null)}>
+          <div
+            className="settings-modal"
+            style={{ width: "min(520px, calc(100vw - 32px))" }}
+            role="dialog"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="popover-head">
+              <strong>Train SOP — {editingRoleId.toUpperCase()}</strong>
+              <button type="button" className="icon-close" onClick={() => setEditingRoleId(null)}>&times;</button>
+            </div>
+            <textarea
+              rows={8}
+              value={skillDraft}
+              onChange={(e) => setSkillDraft(e.target.value)}
+              style={{ fontFamily: "ui-monospace, Menlo, monospace", fontSize: 12 }}
+            />
+            <div className="form-footer">
+              <span className="cmd-sub">Disimpan ke .agents/skills/vo-role-{editingRoleId}/SKILL.md</span>
+              <button type="button" className="btn-primary" disabled={skillSaving} onClick={handleSaveSkill}>
+                {skillSaving ? "Menyimpan..." : "Simpan SOP"}
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       {showHire && (
-        <HireRoleModal
-          onClose={() => setShowHire(false)}
-          onHired={(role) => {
-            setTargetMode(role.roleId);
-            triggerToast(`Role ${role.name} bergabung!`);
-          }}
-        />
+        <div className="modal-backdrop" onClick={() => setShowHire(false)}>
+          <div onClick={(e) => e.stopPropagation()}>
+            <HireRoleModal
+              onClose={() => setShowHire(false)}
+              onHired={(role) => {
+                setTargetMode(role.roleId);
+                triggerToast(`Role ${role.name} bergabung!`);
+              }}
+            />
+          </div>
+        </div>
       )}
 
-      {showGuide && <GuideModal onClose={() => setShowGuide(false)} />}
+      {showGuide && (
+        <div className="modal-backdrop" onClick={() => setShowGuide(false)}>
+          <div onClick={(e) => e.stopPropagation()}>
+            <GuideModal onClose={() => setShowGuide(false)} />
+          </div>
+        </div>
+      )}
 
       {showSettings && (
         <SettingsModal
@@ -613,14 +690,17 @@ export const App: React.FC = () => {
 
         <form className="cmd-input-row" onSubmit={handleCommandSubmit}>
           <input
+            ref={cmdInputRef}
             type="text"
             className="cmd-input"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             placeholder={
-              targetMode === "auto"
-                ? `Ketik perintah (mis. "Analisa project /Project/kuratorku") — AI otomatis analisis & assign role...`
-                : `Ketik perintah langsung ke ${targetMode.toUpperCase()}...`
+              wsStatus === "disconnected"
+                ? "Bridge Server terputus — mencoba menyambung ulang..."
+                : targetMode === "auto"
+                  ? `⌘K Ketik perintah (mis. "Analisa project /Project/...") — AI otomatis assign role...`
+                  : `⌘K Ketik perintah langsung ke ${targetMode.toUpperCase()}...`
             }
           />
           <select
@@ -633,8 +713,13 @@ export const App: React.FC = () => {
             <option value="medium">Med</option>
             <option value="high">High</option>
           </select>
-          <button type="submit" className="btn-primary cmd-send" disabled={sending || !prompt.trim()}>
-            {sending ? "..." : "Kirim ↵"}
+          <button
+            type="submit"
+            className="btn-primary cmd-send"
+            disabled={sending || !prompt.trim() || wsStatus === "disconnected"}
+            title={wsStatus === "disconnected" ? "Bridge Server offline" : "Kirim perintah"}
+          >
+            {sending ? "..." : wsStatus === "disconnected" ? "Offline" : "Kirim ↵"}
           </button>
         </form>
       </div>
