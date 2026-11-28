@@ -27,6 +27,9 @@ export const App: React.FC = () => {
   const [tasks, setTasks] = useState<TaskRun[]>([]);
   const [selectedRoleId, setSelectedRoleId] = useState<string | null>(null);
   const [showFeed, setShowFeed] = useState(false);
+  const [showServerRack, setShowServerRack] = useState(false);
+  const [taskFilter, setTaskFilter] = useState<"all" | "running" | "completed" | "failed" | "cancelled">("all");
+  const [, setClockTick] = useState(0);
   const [wsStatus, setWsStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
   const [reducedMotion, setReducedMotion] = useState(false);
   const [lightingMode, setLightingMode] = useState<LightingMode>("day");
@@ -43,11 +46,18 @@ export const App: React.FC = () => {
       if (e.key === "Escape") {
         setSelectedRoleId(null);
         setShowFeed(false);
+        setShowServerRack(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  useEffect(() => {
+    if (!showServerRack) return;
+    const timer = window.setInterval(() => setClockTick((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, [showServerRack]);
 
   useEffect(() => {
     let ws: WebSocket | null = null;
@@ -134,6 +144,31 @@ export const App: React.FC = () => {
     [agents]
   );
 
+  const runningTaskCount = useMemo(
+    () => tasks.filter((t) => t.status === "running").length,
+    [tasks]
+  );
+
+  const totalTrackedTokens = useMemo(
+    () => tasks.reduce((sum, t) => sum + (Number(t.totalTokens) || 0), 0),
+    [tasks]
+  );
+
+  const filteredTasks = useMemo(() => {
+    const sorted = tasks.slice().sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+    return taskFilter === "all" ? sorted : sorted.filter((t) => t.status === taskFilter);
+  }, [tasks, taskFilter]);
+
+  const formatDuration = (startIso: string, endIso: string | null) => {
+    const start = Date.parse(startIso);
+    const end = endIso ? Date.parse(endIso) : Date.now();
+    if (Number.isNaN(start)) return "-";
+    const sec = Math.max(0, Math.floor((end - start) / 1000));
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return m > 0 ? `${m}m ${s}s` : `${s}s`;
+  };
+
   useEffect(() => {
     if (selectedRole) {
       setEffort(selectedRole.defaultEffort);
@@ -189,12 +224,22 @@ export const App: React.FC = () => {
       <OfficeCanvas
         roles={roles}
         agents={agents}
+        runningTaskCount={runningTaskCount}
         selectedRoleId={selectedRoleId}
+        serverRackOpen={showServerRack}
         reducedMotion={reducedMotion}
         lightingMode={lightingMode}
         onSelectRole={(id) => {
           setSelectedRoleId((prev) => (prev === id ? null : id));
-          if (id) setShowFeed(false);
+          if (id) {
+            setShowFeed(false);
+            setShowServerRack(false);
+          }
+        }}
+        onClickServerRack={() => {
+          setShowServerRack((v) => !v);
+          setSelectedRoleId(null);
+          setShowFeed(false);
         }}
       />
 
@@ -232,17 +277,21 @@ export const App: React.FC = () => {
           <span className="orb-label">{lightingMode === "day" ? "Siang" : "Malam"}</span>
         </button>
 
-        <a
-          href="http://127.0.0.1:4174/"
-          target="_blank"
-          rel="noreferrer"
-          className="hud-orb"
-          title="Buka Live Task Monitor Server (Port 4174)"
-          aria-label="Open Live Task Monitor"
+        <button
+          type="button"
+          className={`hud-orb ${showServerRack ? "orb-active" : ""}`}
+          onClick={() => {
+            setShowServerRack((v) => !v);
+            setSelectedRoleId(null);
+            setShowFeed(false);
+          }}
+          title="Buka Rak Server (Pantau Task Berjalan)"
+          aria-label="Open Server Rack Monitor"
         >
           <span className="orb-icon">&#9776;</span>
-          <span className="orb-label">Tasks</span>
-        </a>
+          <span className="orb-label">Server</span>
+          {runningTaskCount > 0 && <span className="orb-count">{runningTaskCount}</span>}
+        </button>
 
         <button
           type="button"
@@ -388,6 +437,93 @@ export const App: React.FC = () => {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Floating Server Rack Console Modal (opens when clicking the Server Rack in the office!) */}
+      {showServerRack && (
+        <div className="server-rack-modal" role="dialog" aria-label="Server Rack - Live Task Monitor">
+          <div className="popover-head">
+            <div className="cmd-role-head">
+              <span className="cmd-avatar" style={{ background: "#0F766E" }}>SRV</span>
+              <div>
+                <strong>Server Rack &mdash; Live Process Monitor</strong>
+                <div className="cmd-sub">Klik rak server di kantor kapan saja &bull; 0 Token Overhead</div>
+              </div>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <a
+                href="http://127.0.0.1:4174/"
+                target="_blank"
+                rel="noreferrer"
+                className="btn-popout"
+              >
+                Pop-out &#8599;
+              </a>
+              <button
+                type="button"
+                className="icon-close"
+                onClick={() => setShowServerRack(false)}
+                aria-label="Tutup Server Rack Console"
+              >
+                &times;
+              </button>
+            </div>
+          </div>
+
+          <div className="srv-kpis">
+            <div className="srv-kpi"><span>Running</span><strong>{runningTaskCount}</strong></div>
+            <div className="srv-kpi"><span>Active Agents</span><strong>{activeCount}</strong></div>
+            <div className="srv-kpi"><span>Total Tasks</span><strong>{tasks.length}</strong></div>
+            <div className="srv-kpi"><span>Tokens</span><strong>{totalTrackedTokens.toLocaleString("id-ID")}</strong></div>
+          </div>
+
+          <div className="srv-filters">
+            {(["all", "running", "completed", "failed", "cancelled"] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                className={`srv-chip ${taskFilter === f ? "active" : ""}`}
+                onClick={() => setTaskFilter(f)}
+              >
+                {f.toUpperCase()}
+              </button>
+            ))}
+          </div>
+
+          <div className="srv-task-list">
+            {filteredTasks.length === 0 ? (
+              <p className="empty-state">
+                Belum ada proses task pada filter ini. Klik karakter di kantor untuk mengirim tugas ke <code>agy</code> atau klik <strong>Demo</strong>.
+              </p>
+            ) : (
+              filteredTasks.map((t) => (
+                <div key={t.taskId} className="srv-task-card">
+                  <div className="srv-task-top">
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span className={`srv-badge srv-st-${t.status}`}>{t.status}</span>
+                      <strong>{t.roleId.toUpperCase()}</strong>
+                      <span className="cmd-sub">{t.taskId}</span>
+                    </div>
+                    {t.status === "running" && (
+                      <button type="button" className="btn-cancel" onClick={() => handleCancelTask(t.taskId)}>
+                        Cancel PID {t.pid ?? "-"}
+                      </button>
+                    )}
+                  </div>
+                  <p className="srv-prompt">{t.prompt}</p>
+                  {t.summary && <p className="feedback feedback-ok">{t.summary}</p>}
+                  {t.errorMessage && <p className="feedback feedback-err">{t.errorMessage}</p>}
+                  <div className="srv-meta">
+                    <span>Durasi: {formatDuration(t.startedAt, t.finishedAt)}</span>
+                    <span>Effort: {t.effort}</span>
+                    <span>Tokens: {t.totalTokens != null ? t.totalTokens.toLocaleString("id-ID") : "-"}</span>
+                    <span>PID: {t.pid ?? "-"}</span>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
         </div>
       )}
 

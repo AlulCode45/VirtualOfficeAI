@@ -1,5 +1,5 @@
 import type { AgentState } from "@vo/shared";
-import { GRID_COLS, GRID_ROWS, ROLE_STATIONS, TILE_SIZE } from "./pathfinding";
+import { GRID_COLS, GRID_ROWS, ROLE_STATIONS, SERVER_RACK_BOUNDS, TILE_SIZE } from "./pathfinding";
 
 export type LightingMode = "day" | "night";
 
@@ -395,4 +395,117 @@ export function drawDeskForegroundAndMonitor(
     ctx.fill();
     ctx.restore();
   }
+}
+
+export function drawServerRack(
+  ctx: CanvasRenderingContext2D,
+  opts: {
+    runningCount: number;
+    activeAgentsCount: number;
+    errorCount: number;
+    timeMs: number;
+    isNight: boolean;
+    hovered: boolean;
+    selected: boolean;
+  }
+) {
+  const { x, y, w, h } = SERVER_RACK_BOUNDS;
+  const { runningCount, activeAgentsCount, errorCount, timeMs, isNight, hovered, selected } = opts;
+  const busy = runningCount > 0 || activeAgentsCount > 0;
+
+  ctx.save();
+
+  // Floor mat / hover highlight under server racks
+  if (hovered || selected) {
+    ctx.fillStyle = selected ? "rgba(20, 184, 166, 0.25)" : "rgba(56, 189, 248, 0.22)";
+    ctx.fillRect(x - 6, y - 4, w + 12, h + 10);
+    ctx.strokeStyle = selected ? "#14B8A6" : "#38BDF8";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x - 6, y - 4, w + 12, h + 10);
+  }
+
+  // Contact shadow
+  px(ctx, x + 2, y + h - 8, w, 12, "rgba(15, 23, 42, 0.30)");
+
+  // Draw 2 side-by-side tall pixel server racks
+  const rackW = 42;
+  const rackH = h - 4;
+  for (let rIdx = 0; rIdx < 2; rIdx++) {
+    const rx = x + 3 + rIdx * 48;
+    const ry = y;
+
+    // Chassis outer & inner
+    px(ctx, rx, ry, rackW, rackH, "#0F172A");
+    px(ctx, rx + 3, ry + 3, rackW - 6, rackH - 6, "#1E293B");
+    // Top bevel
+    px(ctx, rx + 3, ry + 3, rackW - 6, 6, "#334155");
+
+    // 5 Server blade slots per rack
+    for (let slot = 0; slot < 5; slot++) {
+      const sy = ry + 13 + slot * 13;
+      px(ctx, rx + 6, sy, rackW - 12, 10, "#0F172A");
+      // Ventilation slits
+      px(ctx, rx + 8, sy + 3, 14, 2, "#334155");
+      px(ctx, rx + 8, sy + 6, 14, 2, "#334155");
+
+      // Blinking status LEDs
+      const phase = Math.floor(timeMs / (busy ? 140 : 650) + slot * 3 + rIdx * 2) % 4;
+      let led1 = "#166534";
+      let led2 = "#0F766E";
+      if (errorCount > 0 && slot === 0) {
+        led1 = phase % 2 === 0 ? "#EF4444" : "#7F1D1D";
+      } else if (busy) {
+        led1 = phase === 0 || phase === 2 ? "#22C55E" : "#15803D";
+        led2 = phase === 1 || phase === 3 ? "#38BDF8" : "#0369A1";
+      } else {
+        led1 = phase === 0 ? "#22C55E" : "#14532D";
+        led2 = "#1E293B";
+      }
+      px(ctx, rx + 26, sy + 3, 4, 4, led1);
+      px(ctx, rx + 32, sy + 3, 4, 4, led2);
+    }
+  }
+
+  // Ambient server glow when busy or at night
+  if (busy || errorCount > 0 || isNight) {
+    const glowCol =
+      errorCount > 0
+        ? "rgba(239, 68, 68, 0.30)"
+        : busy
+          ? "rgba(56, 189, 248, 0.28)"
+          : "rgba(34, 197, 94, 0.16)";
+    const grad = ctx.createRadialGradient(x + w / 2, y + h / 2, 8, x + w / 2, y + h / 2, isNight ? 78 : 54);
+    grad.addColorStop(0, glowCol);
+    grad.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x + w / 2, y + h / 2, isNight ? 78 : 54, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Top label pill above Server Rack
+  const badgeText =
+    errorCount > 0
+      ? `SERVER (${errorCount} ERR)`
+      : runningCount > 0
+        ? `SERVER (${runningCount} RUN)`
+        : activeAgentsCount > 0
+          ? `SERVER (${activeAgentsCount} LIVE)`
+          : "SERVER RACK";
+
+  ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+  const tw = ctx.measureText(badgeText).width + 12;
+  const bx = Math.round(x + w / 2 - tw / 2);
+  const by = Math.round(y - 22);
+  ctx.fillStyle = errorCount > 0 ? "#991B1B" : busy ? "#0F766E" : "rgba(15, 23, 42, 0.90)";
+  ctx.fillRect(bx, by, Math.round(tw), 17);
+  ctx.strokeStyle = hovered || selected ? "#38BDF8" : "rgba(148, 163, 184, 0.45)";
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(bx, by, Math.round(tw), 17);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(badgeText, x + w / 2, by + 8.5);
+
+  ctx.restore();
 }

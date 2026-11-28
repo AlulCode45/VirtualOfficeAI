@@ -7,6 +7,7 @@ import {
   IDLE_SPOTS,
   pixelToTile,
   ROLE_STATIONS,
+  SERVER_RACK_BOUNDS,
   TILE_SIZE,
   tileToPixel,
   type GridPoint
@@ -14,6 +15,7 @@ import {
 import {
   buildOfficeBackgroundCanvas,
   drawDeskForegroundAndMonitor,
+  drawServerRack,
   type LightingMode
 } from "./pixelOfficeBg";
 import {
@@ -26,10 +28,13 @@ import {
 interface OfficeCanvasProps {
   roles: RoleProfile[];
   agents: AgentRuntimeState[];
+  runningTaskCount: number;
   selectedRoleId: string | null;
+  serverRackOpen: boolean;
   reducedMotion: boolean;
   lightingMode: LightingMode;
   onSelectRole: (roleId: string | null) => void;
+  onClickServerRack: () => void;
 }
 
 interface AgentMotion {
@@ -74,10 +79,13 @@ const WALK_SPEED_PX_SEC = 135;
 export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
   roles,
   agents,
+  runningTaskCount,
   selectedRoleId,
+  serverRackOpen,
   reducedMotion,
   lightingMode,
-  onSelectRole
+  onSelectRole,
+  onClickServerRack
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const bgCacheRef = useRef<Record<LightingMode, HTMLCanvasElement | null>>({
@@ -88,6 +96,7 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
   const ticketsRef = useRef<FlyingTicket[]>([]);
   const particlesRef = useRef<Particle[]>([]);
   const [hoveredRoleId, setHoveredRoleId] = useState<string | null>(null);
+  const [hoveredServerRack, setHoveredServerRack] = useState(false);
 
   // Sync incoming realtime agent state transitions -> pathfinding, flying tickets, confetti
   useEffect(() => {
@@ -323,6 +332,23 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
         });
       }
 
+      // Interactive Server Rack inside the office (Y-sorted with desks & characters)
+      const activeAgentsCount = agents.filter((a) => a.state !== "idle").length;
+      const errorAgentsCount = agents.filter((a) => a.state === "error").length;
+      drawables.push({
+        sortY: SERVER_RACK_BOUNDS.y + SERVER_RACK_BOUNDS.h,
+        draw: () =>
+          drawServerRack(ctx, {
+            runningCount: runningTaskCount,
+            activeAgentsCount,
+            errorCount: errorAgentsCount,
+            timeMs: now,
+            isNight: lightingMode === "night",
+            hovered: hoveredServerRack,
+            selected: serverRackOpen
+          })
+      });
+
       drawables.sort((a, b) => a.sortY - b.sortY);
       for (const d of drawables) d.draw();
 
@@ -371,15 +397,28 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
 
     rafId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(rafId);
-  }, [roles, agents, selectedRoleId, hoveredRoleId, reducedMotion, lightingMode]);
+  }, [roles, agents, runningTaskCount, selectedRoleId, hoveredRoleId, hoveredServerRack, serverRackOpen, reducedMotion, lightingMode]);
 
-  const findRoleAtClientPoint = (clientX: number, clientY: number): string | null => {
+  const toCanvasCoords = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-    const mx = ((clientX - rect.left) / rect.width) * CANVAS_W;
-    const my = ((clientY - rect.top) / rect.height) * CANVAS_H;
+    return {
+      mx: ((clientX - rect.left) / rect.width) * CANVAS_W,
+      my: ((clientY - rect.top) / rect.height) * CANVAS_H
+    };
+  };
 
+  const isPointInServerRack = (mx: number, my: number): boolean => {
+    return (
+      mx >= SERVER_RACK_BOUNDS.x - 8 &&
+      mx <= SERVER_RACK_BOUNDS.x + SERVER_RACK_BOUNDS.w + 8 &&
+      my >= SERVER_RACK_BOUNDS.y - 24 &&
+      my <= SERVER_RACK_BOUNDS.y + SERVER_RACK_BOUNDS.h + 8
+    );
+  };
+
+  const findRoleAtPoint = (mx: number, my: number): string | null => {
     for (const [roleId, m] of motionsRef.current.entries()) {
       const dx = mx - m.x;
       const dy = my - (m.y - 26);
@@ -395,12 +434,29 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
       <canvas
         ref={canvasRef}
         className="office-canvas"
-        style={{ cursor: hoveredRoleId ? "pointer" : "default", imageRendering: "pixelated" }}
-        onMouseMove={(e) => setHoveredRoleId(findRoleAtClientPoint(e.clientX, e.clientY))}
-        onMouseLeave={() => setHoveredRoleId(null)}
+        style={{ cursor: hoveredRoleId || hoveredServerRack ? "pointer" : "default", imageRendering: "pixelated" }}
+        onMouseMove={(e) => {
+          const pt = toCanvasCoords(e.clientX, e.clientY);
+          if (!pt) return;
+          const hitRole = findRoleAtPoint(pt.mx, pt.my);
+          setHoveredRoleId(hitRole);
+          setHoveredServerRack(!hitRole && isPointInServerRack(pt.mx, pt.my));
+        }}
+        onMouseLeave={() => {
+          setHoveredRoleId(null);
+          setHoveredServerRack(false);
+        }}
         onClick={(e) => {
-          const hit = findRoleAtClientPoint(e.clientX, e.clientY);
-          onSelectRole(hit);
+          const pt = toCanvasCoords(e.clientX, e.clientY);
+          if (!pt) return;
+          const hitRole = findRoleAtPoint(pt.mx, pt.my);
+          if (hitRole) {
+            onSelectRole(hitRole);
+          } else if (isPointInServerRack(pt.mx, pt.my)) {
+            onClickServerRack();
+          } else {
+            onSelectRole(null);
+          }
         }}
         aria-label="Virtual Office AI Pixel Art 2D Interactive Canvas"
       />

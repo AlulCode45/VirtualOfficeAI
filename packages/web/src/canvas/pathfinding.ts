@@ -42,10 +42,19 @@ export const BLOCKED_RECTS: RectTiles[] = [
   { col: 14, row: 15, w: 4, h: 2 },
   // QA desk (col 26..29, row 15..16)
   { col: 26, row: 15, w: 4, h: 2 },
+  // Server Rack Corner (col 31..33, row 13..14)
+  { col: 31, row: 13, w: 3, h: 2 },
 
   // Center Meeting Table (col 14..20, row 10..11)
   { col: 14, row: 10, w: 7, h: 2 }
 ];
+
+export const SERVER_RACK_BOUNDS = {
+  x: 31 * TILE_SIZE,
+  y: 12.2 * TILE_SIZE,
+  w: 3 * TILE_SIZE,
+  h: 2.8 * TILE_SIZE
+};
 
 export interface RoleStation {
   roleId: string;
