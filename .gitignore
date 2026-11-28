@@ -8,3 +8,6 @@ node_modules/
 dist/
 .vo-data/
 assets/ModernOffice2DProps_v1.0/
+assets/audio/*.mp3
+assets/audio/*.wav
+assets/audio/*.ogg

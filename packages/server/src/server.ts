@@ -235,6 +235,41 @@ export function createBridgeServer(options: BridgeServerOptions) {
         return sendJson(res, 200, { tasks: store.getTasks().slice().reverse() });
       }
 
+      if (req.method === "GET" && pathname === "/api/v1/audio/tracks") {
+        const audioDir = path.resolve(options.workspaceRoot, "assets", "audio");
+        if (!fs.existsSync(audioDir)) {
+          return sendJson(res, 200, { tracks: [] });
+        }
+        const allowed = new Set([".mp3", ".ogg", ".wav", ".m4a"]);
+        const tracks = fs
+          .readdirSync(audioDir)
+          .filter((f) => allowed.has(path.extname(f).toLowerCase()))
+          .sort()
+          .map((name) => ({ name, url: `/assets/audio/${encodeURIComponent(name)}` }));
+        return sendJson(res, 200, { tracks });
+      }
+
+      if (req.method === "GET" && pathname.startsWith("/assets/audio/")) {
+        const rel = decodeURIComponent(pathname.replace("/assets/audio/", ""));
+        const audioBase = path.resolve(options.workspaceRoot, "assets", "audio");
+        const target = path.resolve(audioBase, rel);
+        if (!target.startsWith(audioBase + path.sep) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+          return sendJson(res, 404, { error: "Audio file not found" });
+        }
+        const ext = path.extname(target).toLowerCase();
+        const mime =
+          ext === ".mp3"
+            ? "audio/mpeg"
+            : ext === ".ogg"
+              ? "audio/ogg"
+              : ext === ".wav"
+                ? "audio/wav"
+                : "audio/mp4";
+        res.writeHead(200, { "Content-Type": mime });
+        fs.createReadStream(target).pipe(res);
+        return;
+      }
+
       if (req.method === "POST" && pathname === "/api/v1/hooks/agy") {
         const body = (await readJsonBody(req)) as AgyHookPayload;
         const { event, agent } = store.ingestAgyHook(body, "agy_hook");

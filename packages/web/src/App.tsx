@@ -11,6 +11,7 @@ import type {
 import { OfficeCanvas } from "./canvas/OfficeCanvas";
 import { getStateMeta } from "./canvas/pixelSprites";
 import type { LightingMode } from "./canvas/pixelOfficeBg";
+import { soundEngine, type LocalAudioTrack } from "./audio/soundEngine";
 
 const ROLE_ICON: Record<string, string> = {
   owner: "OW",
@@ -28,6 +29,12 @@ export const App: React.FC = () => {
   const [selectedRoleId, setSelectedRoleId] = useState<string | null>(null);
   const [showFeed, setShowFeed] = useState(false);
   const [showServerRack, setShowServerRack] = useState(false);
+  const [showAudio, setShowAudio] = useState(false);
+  const [musicOn, setMusicOn] = useState(false);
+  const [sfxOn, setSfxOn] = useState(true);
+  const [volume, setVolume] = useState(0.28);
+  const [audioSource, setAudioSource] = useState("synth");
+  const [localTracks, setLocalTracks] = useState<LocalAudioTrack[]>([]);
   const [taskFilter, setTaskFilter] = useState<"all" | "running" | "completed" | "failed" | "cancelled">("all");
   const [, setClockTick] = useState(0);
   const [wsStatus, setWsStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
@@ -47,11 +54,34 @@ export const App: React.FC = () => {
         setSelectedRoleId(null);
         setShowFeed(false);
         setShowServerRack(false);
+        setShowAudio(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  useEffect(() => {
+    fetch("/api/v1/audio/tracks")
+      .then((r) => (r.ok ? r.json() : { tracks: [] }))
+      .then((data: { tracks?: LocalAudioTrack[] }) => {
+        if (Array.isArray(data.tracks)) setLocalTracks(data.tracks);
+      })
+      .catch(() => {});
+    return () => soundEngine.stopMusic();
+  }, []);
+
+  useEffect(() => {
+    soundEngine.setMode(lightingMode);
+  }, [lightingMode]);
+
+  useEffect(() => {
+    soundEngine.setSfxEnabled(sfxOn);
+  }, [sfxOn]);
+
+  useEffect(() => {
+    soundEngine.setVolume(volume);
+  }, [volume]);
 
   useEffect(() => {
     if (!showServerRack) return;
@@ -86,6 +116,13 @@ export const App: React.FC = () => {
             setTasks(snap.tasks);
           } else if (msg.type === "event") {
             setEvents((prev) => [...prev.slice(-119), msg.data]);
+            if (msg.data.payload.mappedState === "talking") {
+              soundEngine.playHandoff();
+            } else if (msg.data.payload.mappedState === "done") {
+              soundEngine.playDone();
+            } else if (msg.data.payload.mappedState === "error") {
+              soundEngine.playError();
+            }
             setAgents((prev) => {
               const idx = prev.findIndex((a) => a.agentId === msg.agent.agentId);
               if (idx === -1) return [...prev, msg.agent];
@@ -279,11 +316,28 @@ export const App: React.FC = () => {
 
         <button
           type="button"
+          className={`hud-orb ${musicOn || showAudio ? "orb-active" : ""}`}
+          onClick={() => {
+            setShowAudio((v) => !v);
+            setShowFeed(false);
+            setShowServerRack(false);
+            setSelectedRoleId(null);
+          }}
+          title="Backsound Lo-Fi & Micro SFX"
+          aria-label="Audio Controls"
+        >
+          <span className="orb-icon">&#9834;</span>
+          <span className="orb-label">{musicOn ? "On" : "Music"}</span>
+        </button>
+
+        <button
+          type="button"
           className={`hud-orb ${showServerRack ? "orb-active" : ""}`}
           onClick={() => {
             setShowServerRack((v) => !v);
             setSelectedRoleId(null);
             setShowFeed(false);
+            setShowAudio(false);
           }}
           title="Buka Rak Server (Pantau Task Berjalan)"
           aria-label="Open Server Rack Monitor"
@@ -318,6 +372,79 @@ export const App: React.FC = () => {
           <span className="orb-icon">&#9208;</span>
         </button>
       </div>
+
+      {/* Floating Audio Control Popover */}
+      {showAudio && (
+        <div className="floating-audio-popover" role="dialog" aria-label="Pengaturan Backsound & SFX">
+          <div className="popover-head">
+            <strong>Office Audio &amp; Lo-Fi</strong>
+            <button type="button" className="icon-close" onClick={() => setShowAudio(false)} aria-label="Tutup">
+              &times;
+            </button>
+          </div>
+          <div className="audio-controls">
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => {
+                if (musicOn) {
+                  soundEngine.stopMusic();
+                  setMusicOn(false);
+                } else {
+                  soundEngine.startMusic();
+                  setMusicOn(true);
+                }
+              }}
+            >
+              {musicOn ? "Pause Backsound" : "Play Lo-Fi Backsound"}
+            </button>
+
+            <label className="audio-row">
+              <span>Volume ({Math.round(volume * 100)}%)</span>
+              <input
+                type="range"
+                min={0}
+                max={0.8}
+                step={0.02}
+                value={volume}
+                onChange={(e) => setVolume(Number(e.target.value))}
+              />
+            </label>
+
+            <label className="audio-check">
+              <input
+                type="checkbox"
+                checked={sfxOn}
+                onChange={(e) => setSfxOn(e.target.checked)}
+              />
+              <span>Micro SFX (Handoff, Done, Error)</span>
+            </label>
+
+            <label className="audio-row">
+              <span>Sumber Musik</span>
+              <select
+                value={audioSource}
+                onChange={(e) => {
+                  setAudioSource(e.target.value);
+                  soundEngine.setSource(e.target.value);
+                }}
+              >
+                <option value="synth">Built-in Lo-Fi Synth (Auto Siang/Malam)</option>
+                {localTracks.map((tr) => (
+                  <option key={tr.url} value={tr.url}>
+                    Local: {tr.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <p className="empty-state">
+              Tip: Mode Malam otomatis menambah rintik hujan lembut. Taruh file <code>.mp3</code> di{" "}
+              <code>assets/audio/</code> untuk memutar lagu lokalmu.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Floating Live Activity Popover (only when toggled) */}
       {showFeed && (

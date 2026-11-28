@@ -9,6 +9,7 @@ export default defineConfig({
     proxy: {
       "/api": "http://127.0.0.1:4173",
       "/assets/office-props": "http://127.0.0.1:4173",
+      "/assets/audio": "http://127.0.0.1:4173",
       "/ws": {
         target: "ws://127.0.0.1:4173",
         ws: true
