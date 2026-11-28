@@ -38,6 +38,7 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
   onReplayStarted
 }) => {
   const [tab, setTab] = useState<"timeline" | "log" | "replay">("timeline");
+  const [expandedGroupId, setExpandedGroupId] = useState<string | null>(null);
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replyingTaskId, setReplyingTaskId] = useState<string | null>(null);
@@ -87,6 +88,60 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
     () => tasks.slice().sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt)),
     [tasks]
   );
+
+  // Group tasks by PM groupId so each user request is cleanly organized under its auto-generated title
+  const taskGroups = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        groupId: string;
+        title: string;
+        userPrompt: string;
+        tasks: TaskRun[];
+        status: TaskRun["status"];
+        totalTokens: number;
+        latestStartedAt: number;
+      }
+    >();
+    for (const t of orderedTasks) {
+      const gid = t.groupId || t.taskId;
+      const existing = map.get(gid);
+      if (!existing) {
+        map.set(gid, {
+          groupId: gid,
+          title: t.groupTitle || t.prompt.slice(0, 56),
+          userPrompt: t.prompt,
+          tasks: [t],
+          status: t.status,
+          totalTokens: Number(t.totalTokens) || 0,
+          latestStartedAt: Date.parse(t.startedAt) || 0
+        });
+      } else {
+        existing.tasks.push(t);
+        if (t.groupTitle && t.groupTitle.length > 2) existing.title = t.groupTitle;
+        existing.totalTokens += Number(t.totalTokens) || 0;
+        existing.latestStartedAt = Math.max(existing.latestStartedAt, Date.parse(t.startedAt) || 0);
+      }
+    }
+    const list = Array.from(map.values()).map((g) => {
+      if (g.tasks.some((x) => x.status === "waiting_input")) g.status = "waiting_input";
+      else if (g.tasks.some((x) => x.status === "running")) g.status = "running";
+      else if (g.tasks.some((x) => x.status === "failed")) g.status = "failed";
+      else if (g.tasks.every((x) => x.status === "completed")) g.status = "completed";
+      else g.status = g.tasks[g.tasks.length - 1].status;
+      return g;
+    });
+    // Newest group at the top so the user immediately sees their latest request
+    return list.sort((a, b) => b.latestStartedAt - a.latestStartedAt);
+  }, [orderedTasks]);
+
+  const activeOrLatestGroupId = useMemo(() => {
+    const waiting = taskGroups.find((g) => g.status === "waiting_input");
+    if (waiting) return waiting.groupId;
+    const running = taskGroups.find((g) => g.status === "running");
+    if (running) return running.groupId;
+    return taskGroups[0]?.groupId ?? null;
+  }, [taskGroups]);
 
   // Auto-expand waiting_input first, then running, then latest task
   const activeOrLatestId = useMemo(() => {
@@ -223,227 +278,274 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
               </ul>
             </div>
           ) : (
-            orderedTasks.map((t, idx) => {
-              const isOpen = (expandedTaskId ?? activeOrLatestId) === t.taskId;
-              const role = roleMap.get(t.roleId);
+            taskGroups.map((group) => {
+              const groupOpen = (expandedGroupId ?? activeOrLatestGroupId) === group.groupId;
+              const groupRoles = Array.from(new Set(group.tasks.map((x) => x.roleId.toUpperCase())));
               return (
-                <div key={t.taskId} className={`timeline-step-card st-border-${t.status}`}>
+                <div key={group.groupId} className={`pm-group-card pm-group-${group.status}`}>
                   <div
-                    className="timeline-step-head"
-                    onClick={() => setExpandedTaskId(isOpen ? "" : t.taskId)}
+                    className="pm-group-head"
+                    onClick={() => setExpandedGroupId(groupOpen ? "" : group.groupId)}
                     role="button"
                     tabIndex={0}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") setExpandedTaskId(isOpen ? "" : t.taskId);
+                      if (e.key === "Enter" || e.key === " ") setExpandedGroupId(groupOpen ? "" : group.groupId);
                     }}
                   >
-                    <div className="step-head-left">
-                      <span
-                        className="step-num-badge"
-                        style={{ background: role?.avatarTheme.shirt ?? "#0F766E" }}
-                      >
-                        #{idx + 1}
-                      </span>
-                      <div>
-                        <div className="step-head-title">
-                          <strong>{role?.name ?? t.roleId.toUpperCase()}</strong>
-                          <span className={`srv-badge srv-st-${t.status}`}>
-                            {t.status === "waiting_input" ? "✋ butuh jawaban" : t.status}
+                    <div className="pm-group-left">
+                      <span className="pm-folder-icon" aria-hidden="true">📁</span>
+                      <div className="pm-group-meta">
+                        <div className="pm-group-title-row">
+                          <strong className="pm-group-title">{group.title}</strong>
+                          <span className={`srv-badge srv-st-${group.status}`}>
+                            {group.status === "waiting_input" ? "✋ butuh jawaban" : group.status}
                           </span>
                         </div>
                         <div className="cmd-sub">
-                          {formatDuration(t.startedAt, t.finishedAt)} &bull; {t.effort}
-                          {t.totalTokens != null ? ` • ${t.totalTokens.toLocaleString("id-ID")} tok` : ""}
+                          {group.tasks.length} langkah &bull; {groupRoles.join(" → ")}
+                          {group.totalTokens > 0 ? ` • ${group.totalTokens.toLocaleString("id-ID")} tok` : ""}
                         </div>
                       </div>
                     </div>
-                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                      {t.status === "running" && (
-                        <button
-                          type="button"
-                          className="btn-cancel"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onCancelTask(t.taskId);
-                          }}
-                        >
-                          Stop
-                        </button>
-                      )}
-                      {(t.status === "failed" || t.status === "cancelled") && (
-                        <button
-                          type="button"
-                          className="btn-ghost-xs"
-                          title="Jalankan ulang tugas ini"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onRetryTask(t);
-                          }}
-                        >
-                          ↻ Ulangi
-                        </button>
-                      )}
-                      <span
-                        className={`expand-toggle-btn ${isOpen ? "is-open" : ""}`}
-                        aria-hidden="true"
-                        title={isOpen ? "Tutup detail" : "Buka detail"}
-                      >
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                          <polyline points="6 9 12 15 18 9" />
-                        </svg>
-                      </span>
-                    </div>
+                    <span
+                      className={`expand-toggle-btn ${groupOpen ? "is-open" : ""}`}
+                      aria-hidden="true"
+                      title={groupOpen ? "Tutup grup tugas" : "Buka grup tugas"}
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="6 9 12 15 18 9" />
+                      </svg>
+                    </span>
                   </div>
 
-                  <p className="timeline-prompt">{t.prompt}</p>
-
-                  {t.filesTouched && t.filesTouched.length > 0 && (
-                    <div className="files-strip">
-                      {t.filesTouched.map((f) => (
-                        <code key={f} className="file-pill">{f}</code>
-                      ))}
-                    </div>
-                  )}
-
-                  {isOpen && (
-                    <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
-                      {/* Stage 2: Routing Decision */}
-                      {t.routingReason && (
-                        <div className="routing-reason-box">
-                          <strong>Analisis Assign:</strong> {t.routingReason}
-                        </div>
-                      )}
-
-                      {/* Stage 3: Live Execution Logs */}
-                      {t.logs && t.logs.length > 0 && (
-                        <div className="exec-log-box">
-                          <div className="exec-log-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                            <span>LOG EKSEKUSI ({t.logs.length})</span>
-                            <button
-                              type="button"
-                              className="btn-ghost-xs"
-                              onClick={() => {
-                                const text = (t.logs ?? [])
-                                  .map((l) => `[${l.ts.slice(11, 19)}] [${l.kind.toUpperCase()}] ${l.text}`)
-                                  .join("\n");
-                                navigator.clipboard?.writeText(text).catch(() => {});
-                                setCopiedLogId(t.taskId);
-                                window.setTimeout(() => setCopiedLogId((c) => (c === t.taskId ? null : c)), 1500);
+                  {groupOpen && (
+                    <div className="pm-group-body">
+                      {group.tasks.map((t, idx) => {
+                        const isOpen = (expandedTaskId ?? activeOrLatestId) === t.taskId;
+                        const role = roleMap.get(t.roleId);
+                        return (
+                          <div key={t.taskId} className={`timeline-step-card st-border-${t.status}`}>
+                            <div
+                              className="timeline-step-head"
+                              onClick={() => setExpandedTaskId(isOpen ? "" : t.taskId)}
+                              role="button"
+                              tabIndex={0}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") setExpandedTaskId(isOpen ? "" : t.taskId);
                               }}
                             >
-                              {copiedLogId === t.taskId ? "✓ Copied" : "Copy Log"}
-                            </button>
-                          </div>
-                          <div className="exec-log-lines">
-                            {t.logs.map((entry, li) => (
-                              <div key={li} className={`exec-log-line log-${entry.kind}`}>
-                                <span className="log-ts">{entry.ts.slice(11, 19)}</span>
-                                <span className="log-tag">{entry.kind.toUpperCase()}</span>
-                                <span className="log-txt">{entry.text}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Stage 4: Clear Formatted Output */}
-                      {t.outputLog ? (
-                        <FormattedOutput
-                          text={t.outputLog}
-                          title={`Langkah #${idx + 1} — ${role?.name ?? t.roleId.toUpperCase()}`}
-                        />
-                      ) : t.status === "running" ? (
-                        <div className="running-indicator">Menunggu jawaban akhir dari {role?.name ?? t.roleId.toUpperCase()}...</div>
-                      ) : t.errorMessage ? (
-                        <p className="feedback feedback-err">{t.errorMessage}</p>
-                      ) : (
-                        <p className="cmd-sub">{t.summary || "Selesai."}</p>
-                      )}
-
-                      {/* Human-in-the-Loop Reply Box (auto-shown when waiting_input, or toggleable on completed tasks) */}
-                      {t.status === "waiting_input" && (
-                        <div className="reply-box reply-box-urgent">
-                          <div className="reply-box-head">
-                            <strong>✋ {role?.name ?? t.roleId.toUpperCase()} menunggu jawabanmu</strong>
-                            {t.pendingNextSteps && t.pendingNextSteps > 0 ? (
-                              <span className="paused-pill">⏸ {t.pendingNextSteps} langkah berikutnya dijeda</span>
-                            ) : null}
-                          </div>
-                          {t.quickReplies && t.quickReplies.length > 0 && (
-                            <div className="quick-reply-row">
-                              {t.quickReplies.map((qr) => (
-                                <button
-                                  key={qr}
-                                  type="button"
-                                  className="quick-reply-chip"
-                                  disabled={replyingTaskId === t.taskId}
-                                  onClick={() => submitReply(t.taskId, qr)}
+                              <div className="step-head-left">
+                                <span
+                                  className="step-num-badge"
+                                  style={{ background: role?.avatarTheme.shirt ?? "#0F766E" }}
                                 >
-                                  {qr}
-                                </button>
-                              ))}
+                                  #{idx + 1}
+                                </span>
+                                <div>
+                                  <div className="step-head-title">
+                                    <strong>{t.stepTitle || role?.name || t.roleId.toUpperCase()}</strong>
+                                    <span className={`srv-badge srv-st-${t.status}`}>
+                                      {t.status === "waiting_input" ? "✋ butuh jawaban" : t.status}
+                                    </span>
+                                  </div>
+                                  <div className="cmd-sub">
+                                    {role?.name ?? t.roleId.toUpperCase()} &bull; {formatDuration(t.startedAt, t.finishedAt)} &bull; {t.effort}
+                                    {t.totalTokens != null ? ` • ${t.totalTokens.toLocaleString("id-ID")} tok` : ""}
+                                  </div>
+                                </div>
+                              </div>
+                              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                                {t.status === "running" && (
+                                  <button
+                                    type="button"
+                                    className="btn-cancel"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onCancelTask(t.taskId);
+                                    }}
+                                  >
+                                    Stop
+                                  </button>
+                                )}
+                                {(t.status === "failed" || t.status === "cancelled") && (
+                                  <button
+                                    type="button"
+                                    className="btn-ghost-xs"
+                                    title="Jalankan ulang tugas ini"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onRetryTask(t);
+                                    }}
+                                  >
+                                    ↻ Ulangi
+                                  </button>
+                                )}
+                                <span
+                                  className={`expand-toggle-btn ${isOpen ? "is-open" : ""}`}
+                                  aria-hidden="true"
+                                  title={isOpen ? "Tutup detail" : "Buka detail"}
+                                >
+                                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                                    <polyline points="6 9 12 15 18 9" />
+                                  </svg>
+                                </span>
+                              </div>
                             </div>
-                          )}
-                          <form
-                            className="reply-form"
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              submitReply(t.taskId, replyDrafts[t.taskId] ?? "");
-                            }}
-                          >
-                            <input
-                              type="text"
-                              value={replyDrafts[t.taskId] ?? ""}
-                              onChange={(e) => setReplyDrafts((p) => ({ ...p, [t.taskId]: e.target.value }))}
-                              placeholder={`Ketik jawaban untuk ${role?.name ?? t.roleId.toUpperCase()}...`}
-                            />
-                            <button
-                              type="submit"
-                              className="btn-primary"
-                              disabled={replyingTaskId === t.taskId || !(replyDrafts[t.taskId] ?? "").trim()}
-                            >
-                              {replyingTaskId === t.taskId ? "..." : "Balas ↵"}
-                            </button>
-                          </form>
-                        </div>
-                      )}
 
-                      {t.status === "completed" && (
-                        <div className="followup-area">
-                          {openFollowUpId === t.taskId ? (
-                            <form
-                              className="reply-form"
-                              onSubmit={(e) => {
-                                e.preventDefault();
-                                submitReply(t.taskId, replyDrafts[t.taskId] ?? "");
-                              }}
-                            >
-                              <input
-                                type="text"
-                                value={replyDrafts[t.taskId] ?? ""}
-                                onChange={(e) => setReplyDrafts((p) => ({ ...p, [t.taskId]: e.target.value }))}
-                                placeholder={`Lanjutkan chat dengan ${role?.name ?? t.roleId.toUpperCase()}...`}
-                                autoFocus
-                              />
-                              <button
-                                type="submit"
-                                className="btn-primary"
-                                disabled={replyingTaskId === t.taskId || !(replyDrafts[t.taskId] ?? "").trim()}
-                              >
-                                {replyingTaskId === t.taskId ? "..." : "Kirim ↵"}
-                              </button>
-                            </form>
-                          ) : (
-                            <button
-                              type="button"
-                              className="btn-ghost-xs"
-                              onClick={() => setOpenFollowUpId(t.taskId)}
-                            >
-                              💬 Lanjutkan Chat dengan {role?.name ?? t.roleId.toUpperCase()}
-                            </button>
-                          )}
-                        </div>
-                      )}
+                            <p className="timeline-prompt">{t.prompt}</p>
+
+                            {t.filesTouched && t.filesTouched.length > 0 && (
+                              <div className="files-strip">
+                                {t.filesTouched.map((f) => (
+                                  <code key={f} className="file-pill">{f}</code>
+                                ))}
+                              </div>
+                            )}
+
+                            {isOpen && (
+                              <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
+                                {/* Stage 2: Routing Decision */}
+                                {t.routingReason && (
+                                  <div className="routing-reason-box">
+                                    <strong>Analisis Assign:</strong> {t.routingReason}
+                                  </div>
+                                )}
+
+                                {/* Stage 3: Live Execution Logs */}
+                                {t.logs && t.logs.length > 0 && (
+                                  <div className="exec-log-box">
+                                    <div className="exec-log-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                                      <span>LOG EKSEKUSI ({t.logs.length})</span>
+                                      <button
+                                        type="button"
+                                        className="btn-ghost-xs"
+                                        onClick={() => {
+                                          const text = (t.logs ?? [])
+                                            .map((l) => `[${l.ts.slice(11, 19)}] [${l.kind.toUpperCase()}] ${l.text}`)
+                                            .join("\n");
+                                          navigator.clipboard?.writeText(text).catch(() => {});
+                                          setCopiedLogId(t.taskId);
+                                          window.setTimeout(() => setCopiedLogId((c) => (c === t.taskId ? null : c)), 1500);
+                                        }}
+                                      >
+                                        {copiedLogId === t.taskId ? "✓ Copied" : "Copy Log"}
+                                      </button>
+                                    </div>
+                                    <div className="exec-log-lines">
+                                      {t.logs.map((entry, li) => (
+                                        <div key={li} className={`exec-log-line log-${entry.kind}`}>
+                                          <span className="log-ts">{entry.ts.slice(11, 19)}</span>
+                                          <span className="log-tag">{entry.kind.toUpperCase()}</span>
+                                          <span className="log-txt">{entry.text}</span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+
+                                {/* Stage 4: Clear Formatted Output */}
+                                {t.outputLog ? (
+                                  <FormattedOutput
+                                    text={t.outputLog}
+                                    title={`Langkah #${idx + 1} — ${t.stepTitle || role?.name || t.roleId.toUpperCase()}`}
+                                  />
+                                ) : t.status === "running" ? (
+                                  <div className="running-indicator">Menunggu jawaban akhir dari {role?.name ?? t.roleId.toUpperCase()}...</div>
+                                ) : t.errorMessage ? (
+                                  <p className="feedback feedback-err">{t.errorMessage}</p>
+                                ) : (
+                                  <p className="cmd-sub">{t.summary || "Selesai."}</p>
+                                )}
+
+                                {/* Human-in-the-Loop Reply Box */}
+                                {t.status === "waiting_input" && (
+                                  <div className="reply-box reply-box-urgent">
+                                    <div className="reply-box-head">
+                                      <strong>✋ {role?.name ?? t.roleId.toUpperCase()} menunggu jawabanmu</strong>
+                                      {t.pendingNextSteps && t.pendingNextSteps > 0 ? (
+                                        <span className="paused-pill">⏸ {t.pendingNextSteps} langkah berikutnya dijeda</span>
+                                      ) : null}
+                                    </div>
+                                    {t.quickReplies && t.quickReplies.length > 0 && (
+                                      <div className="quick-reply-row">
+                                        {t.quickReplies.map((qr) => (
+                                          <button
+                                            key={qr}
+                                            type="button"
+                                            className="quick-reply-chip"
+                                            disabled={replyingTaskId === t.taskId}
+                                            onClick={() => submitReply(t.taskId, qr)}
+                                          >
+                                            {qr}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    )}
+                                    <form
+                                      className="reply-form"
+                                      onSubmit={(e) => {
+                                        e.preventDefault();
+                                        submitReply(t.taskId, replyDrafts[t.taskId] ?? "");
+                                      }}
+                                    >
+                                      <input
+                                        type="text"
+                                        value={replyDrafts[t.taskId] ?? ""}
+                                        onChange={(e) => setReplyDrafts((p) => ({ ...p, [t.taskId]: e.target.value }))}
+                                        placeholder={`Ketik jawaban untuk ${role?.name ?? t.roleId.toUpperCase()}...`}
+                                      />
+                                      <button
+                                        type="submit"
+                                        className="btn-primary"
+                                        disabled={replyingTaskId === t.taskId || !(replyDrafts[t.taskId] ?? "").trim()}
+                                      >
+                                        {replyingTaskId === t.taskId ? "..." : "Balas ↵"}
+                                      </button>
+                                    </form>
+                                  </div>
+                                )}
+
+                                {t.status === "completed" && (
+                                  <div className="followup-area">
+                                    {openFollowUpId === t.taskId ? (
+                                      <form
+                                        className="reply-form"
+                                        onSubmit={(e) => {
+                                          e.preventDefault();
+                                          submitReply(t.taskId, replyDrafts[t.taskId] ?? "");
+                                        }}
+                                      >
+                                        <input
+                                          type="text"
+                                          value={replyDrafts[t.taskId] ?? ""}
+                                          onChange={(e) => setReplyDrafts((p) => ({ ...p, [t.taskId]: e.target.value }))}
+                                          placeholder={`Lanjutkan chat dengan ${role?.name ?? t.roleId.toUpperCase()}...`}
+                                          autoFocus
+                                        />
+                                        <button
+                                          type="submit"
+                                          className="btn-primary"
+                                          disabled={replyingTaskId === t.taskId || !(replyDrafts[t.taskId] ?? "").trim()}
+                                        >
+                                          {replyingTaskId === t.taskId ? "..." : "Kirim ↵"}
+                                        </button>
+                                      </form>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="btn-ghost-xs"
+                                        onClick={() => setOpenFollowUpId(t.taskId)}
+                                      >
+                                        💬 Lanjutkan Chat dengan {role?.name ?? t.roleId.toUpperCase()}
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

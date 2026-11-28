@@ -1730,3 +1730,74 @@ input[type="color"] {
 .expand-toggle-btn svg {
   transition: transform 0.18s ease;
 }
+
+/* PM Auto-Grouped Task Folders */
+.pm-group-card {
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 13px;
+  background: rgba(15, 23, 42, 0.72);
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+.pm-group-waiting_input {
+  border-color: rgba(251, 191, 36, 0.65);
+}
+
+.pm-group-running {
+  border-color: rgba(56, 189, 248, 0.5);
+}
+
+.pm-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 12px;
+  cursor: pointer;
+  background: rgba(30, 41, 59, 0.65);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.pm-group-head:hover {
+  background: rgba(30, 41, 59, 0.9);
+}
+
+.pm-group-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pm-folder-icon {
+  font-size: 16px;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+
+.pm-group-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.pm-group-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pm-group-title {
+  font-size: 13px;
+  color: #f8fafc;
+  word-break: break-word;
+}
+
+.pm-group-body {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

@@ -6,7 +6,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
-import { analyzeAndRoutePrompt, detectAgentQuestion } from "@vo/shared";
+import { analyzeAndRoutePrompt, detectAgentQuestion, generateTaskGroupTitle } from "@vo/shared";
 import { createBridgeServer } from "../src/server.js";
 import { parseAiRoutingJson } from "../src/orchestrator.js";
 
@@ -418,6 +418,20 @@ test("v0.6: 0-token Smart Router and live task log attachment from hooks", async
     const delCustom = await fetch(`http://127.0.0.1:${port}/api/v1/roles/temp-devops`, { method: "DELETE" });
     assert.equal(delCustom.status, 200);
     assert.equal(bridge.store.getRole("temp-devops"), undefined);
+
+    // 11. PM Auto-Title & AI Router groupTitle extraction
+    assert.equal(generateTaskGroupTitle("Tolong analisa project /Project/kuratorku sekarang"), "Analisa project /Project/kuratorku sekarang");
+    const parsedTitled = parseAiRoutingJson(
+      JSON.stringify({
+        groupTitle: "Audit Arsitektur Kuratorku",
+        routingReason: "PM menganalisis struktur",
+        steps: [{ roleId: "pm", title: "Analisis Struktur", prompt: "Analisa /Project/kuratorku", effort: "low" }]
+      }),
+      roles,
+      "Analisa /Project/kuratorku",
+      "low"
+    );
+    assert.equal(parsedTitled?.groupTitle, "Audit Arsitektur Kuratorku");
   } finally {
     await bridge.close();
     fs.rmSync(tmpData, { recursive: true, force: true });

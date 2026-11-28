@@ -8,6 +8,7 @@ import {
   analyzeAndRoutePrompt,
   detectAgentQuestion,
   extractMentionedPaths,
+  generateTaskGroupTitle,
   redactString,
   type EffortLevel,
   type MissionStep,
@@ -88,7 +89,7 @@ export function parseAiRoutingJson(
   roles: RoleProfile[],
   fallbackPrompt: string,
   defaultEffort: EffortLevel
-): { routingReason: string; steps: MissionStep[] } | null {
+): { groupTitle: string; routingReason: string; steps: MissionStep[] } | null {
   try {
     const fenced = rawText.match(/```(?:json)?\s*([\s\S]*?)```/i);
     const candidate = fenced ? fenced[1] : rawText;
@@ -97,6 +98,7 @@ export function parseAiRoutingJson(
     if (start === -1 || end <= start) return null;
 
     const parsed = JSON.parse(candidate.slice(start, end + 1)) as {
+      groupTitle?: unknown;
       routingReason?: unknown;
       steps?: Array<{
         roleId?: unknown;
@@ -108,6 +110,10 @@ export function parseAiRoutingJson(
 
     const available = new Set(roles.map((r) => r.roleId));
     const fallbackRole = available.has("pm") ? "pm" : (roles[0]?.roleId ?? "pm");
+    const groupTitle =
+      typeof parsed.groupTitle === "string" && parsed.groupTitle.trim()
+        ? parsed.groupTitle.trim().slice(0, 72)
+        : generateTaskGroupTitle(fallbackPrompt);
     const routingReason =
       typeof parsed.routingReason === "string" && parsed.routingReason.trim()
         ? parsed.routingReason.trim()
@@ -125,10 +131,10 @@ export function parseAiRoutingJson(
         typeof s.effort === "string" && validEfforts.has(s.effort as EffortLevel)
           ? (s.effort as EffortLevel)
           : defaultEffort;
-      return { roleId, title, prompt, effort, routingReason };
+      return { roleId, title, prompt, effort, routingReason, groupTitle };
     });
 
-    return { routingReason, steps };
+    return { groupTitle, routingReason, steps };
   } catch {
     return null;
   }
@@ -136,6 +142,9 @@ export function parseAiRoutingJson(
 
 export interface DispatchTaskInput {
   clientRequestId?: string;
+  groupId?: string;
+  groupTitle?: string;
+  stepTitle?: string;
   roleId: string;
   prompt: string;
   routingReason?: string;
@@ -260,6 +269,9 @@ export class TaskOrchestrator {
 
     const task: TaskRun = {
       taskId,
+      groupId: input.groupId || `grp_${crypto.randomBytes(4).toString("hex")}`,
+      groupTitle: input.groupTitle || generateTaskGroupTitle(promptText),
+      stepTitle: input.stepTitle || `${role.name} (${role.roleId.toUpperCase()})`,
       clientRequestId,
       roleId: role.roleId,
       conversationId: input.conversationId?.trim() || null,
@@ -555,6 +567,9 @@ export class TaskOrchestrator {
     const validSteps = steps.filter((s) => this.store.getRole(s.roleId) && s.prompt?.trim());
     if (validSteps.length === 0) return [];
 
+    const sharedGroupId = validSteps[0].groupId || `grp_${crypto.randomBytes(4).toString("hex")}`;
+    const sharedGroupTitle = validSteps[0].groupTitle || generateTaskGroupTitle(validSteps[0].prompt);
+
     const firstTasks: TaskRun[] = [];
     const runAt = (idx: number, prevSummary: string) => {
       if (idx >= validSteps.length) return;
@@ -580,6 +595,9 @@ export class TaskOrchestrator {
 
       const { task } = this.dispatchTask({
         roleId: st.roleId,
+        groupId: st.groupId || sharedGroupId,
+        groupTitle: st.groupTitle || sharedGroupTitle,
+        stepTitle: st.title,
         prompt: `${contextPrefix}${st.prompt}`,
         routingReason: st.routingReason,
         extraDirs: st.extraDirs,
@@ -648,6 +666,9 @@ export class TaskOrchestrator {
 
     const { task: resumedTask } = this.dispatchTask({
       roleId: original.roleId,
+      groupId: original.groupId ?? undefined,
+      groupTitle: original.groupTitle ?? undefined,
+      stepTitle: `💬 Balasan & Lanjutan (${original.roleId.toUpperCase()})`,
       conversationId: original.conversationId ?? undefined,
       prompt: followUpPrompt,
       routingReason: `💬 Melanjutkan sesi ${original.roleId.toUpperCase()} dengan jawaban user`,
@@ -700,6 +721,8 @@ export class TaskOrchestrator {
     const { found: extraDirs, missing: missingDirs } = resolveExistingDirs(detectedPaths);
     const nowIso = new Date().toISOString();
     const taskId = `route_${crypto.randomBytes(5).toString("hex")}`;
+    const groupId = `grp_${crypto.randomBytes(4).toString("hex")}`;
+    const initialGroupTitle = generateTaskGroupTitle(promptText);
 
     const initialLogs: NonNullable<TaskRun["logs"]> = [
       {
@@ -721,6 +744,9 @@ export class TaskOrchestrator {
 
     const routingTask: TaskRun = {
       taskId,
+      groupId,
+      groupTitle: initialGroupTitle,
+      stepTitle: "🧠 PM AI Router & Pengelompokan",
       clientRequestId: crypto.randomUUID(),
       roleId: routerRoleId,
       conversationId: null,
@@ -762,8 +788,9 @@ export class TaskOrchestrator {
       `1. Jika prompt berupa analisis, audit, review, riset, atau pertanyaan tentang proyek/kode, cukup assign 1 role yang paling relevan (JANGAN memaksa 4 role sekaligus).`,
       `2. Jika prompt berupa implementasi lintas frontend & backend (fullstack), pecah menjadi beberapa langkah berurutan (maksimal 4 langkah).`,
       `3. Pertahankan path folder asli yang disebut user di dalam prompt langkah.`,
-      `4. Balas HANYA dengan JSON valid tanpa teks tambahan di luar JSON:`,
-      `{"routingReason":"alasan singkat dalam bahasa yang sama dengan user","steps":[{"roleId":"...","title":"...","prompt":"instruksi spesifik untuk role ini","effort":"${effectiveEffort}"}]}`,
+      `4. Berikan "groupTitle" singkat (3-6 kata) yang jelas merangkum apa yang diminta user agar PM bisa mengelompokkan seluruh log di bawah nama tugas tersebut.`,
+      `5. Balas HANYA dengan JSON valid tanpa teks tambahan di luar JSON:`,
+      `{"groupTitle":"Judul singkat tugas","routingReason":"alasan singkat dalam bahasa yang sama dengan user","steps":[{"roleId":"...","title":"...","prompt":"instruksi spesifik untuk role ini","effort":"${effectiveEffort}"}]}`,
       ``,
       `Prompt user:`,
       promptText
@@ -798,16 +825,21 @@ export class TaskOrchestrator {
     let settled = false;
 
     const finalizeAndExecute = (
-      decision: { routingReason: string; steps: MissionStep[] },
+      decision: { groupTitle?: string; routingReason: string; steps: MissionStep[] },
       usedFallback: boolean
     ) => {
       if (settled || routingTask.status === "cancelled") return;
       settled = true;
       this.activeProcesses.delete(taskId);
 
-      // Attach detected extraDirs to every step so downstream agents can read external folders
+      const finalGroupTitle = decision.groupTitle?.trim() || initialGroupTitle;
+      routingTask.groupTitle = finalGroupTitle;
+
+      // Attach groupId, groupTitle, and detected extraDirs to every downstream step
       const stepsWithDirs: MissionStep[] = decision.steps.map((s) => ({
         ...s,
+        groupId,
+        groupTitle: finalGroupTitle,
         routingReason: decision.routingReason,
         extraDirs: detectedPaths.length > 0 ? detectedPaths : s.extraDirs
       }));

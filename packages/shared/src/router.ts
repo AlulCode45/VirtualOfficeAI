@@ -8,6 +8,26 @@ export interface RoutingDecision {
 }
 
 /**
+ * Generates a concise, human-readable title (3-7 words) from a raw user prompt
+ * so PM can group related tasks & logs under a clear topic name.
+ */
+export function generateTaskGroupTitle(prompt: string): string {
+  const cleaned = prompt
+    .replace(/\[role:[a-z0-9_-]+\]/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "Tugas Baru";
+  const firstLine = cleaned.split(/\r?\n/)[0].trim();
+  const words = firstLine
+    .replace(/^(tolong|coba|bantu|please|can you|mohon)\s+/i, "")
+    .split(" ")
+    .filter(Boolean);
+  const short = words.slice(0, 7).join(" ");
+  const capped = short.length > 56 ? `${short.slice(0, 53)}...` : short;
+  return capped.charAt(0).toUpperCase() + capped.slice(1);
+}
+
+/**
  * Extracts directory-like paths mentioned in a prompt (e.g. /Project/kuratorku or ~/Project/app).
  */
 export function extractMentionedPaths(prompt: string): string[] {

@@ -89,6 +89,9 @@ export interface TaskLogEntry {
 
 export interface TaskRun {
   taskId: string;
+  groupId?: string | null;
+  groupTitle?: string | null;
+  stepTitle?: string | null;
   clientRequestId: string;
   roleId: string;
   conversationId: string | null;
@@ -119,6 +122,8 @@ export interface MissionStep {
   effort?: EffortLevel;
   routingReason?: string;
   extraDirs?: string[];
+  groupId?: string;
+  groupTitle?: string;
 }
 
 export interface AgyHookPayload {
