@@ -104,6 +104,102 @@ export function createBridgeServer(options: BridgeServerOptions) {
         return sendJson(res, 200, store.getSnapshot());
       }
 
+      if (req.method === "GET" && pathname === "/api/v1/office/map") {
+        const mapPath = path.join(options.workspaceRoot, "office", "map.json");
+        if (!fs.existsSync(mapPath)) {
+          return sendJson(res, 404, { error: "Office map not found" });
+        }
+        return sendJson(res, 200, JSON.parse(fs.readFileSync(mapPath, "utf-8")));
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/simulate") {
+        // 0-token live simulation sequence to preview all 5 roles animating in realtime
+        const steps: Array<{ delay: number; payload: AgyHookPayload }> = [
+          {
+            delay: 0,
+            payload: {
+              hookEventName: "PreInvocation",
+              conversationId: "sim-owner",
+              lastUserInput: "[role:owner] Review prioritas sprint MVP"
+            }
+          },
+          {
+            delay: 700,
+            payload: {
+              hookEventName: "PreToolUse",
+              conversationId: "sim-owner",
+              lastUserInput: "[role:owner]",
+              toolCall: { name: "send_message", args: { Role: "Project Manager", Message: "Siapkan breakdown tugas" } }
+            }
+          },
+          {
+            delay: 1400,
+            payload: {
+              hookEventName: "PreToolUse",
+              conversationId: "sim-pm",
+              lastUserInput: "[role:pm] Pecah task ke FE & BE",
+              toolCall: { name: "invoke_subagent", args: { Role: "Frontend", TypeName: "frontend" } }
+            }
+          },
+          {
+            delay: 2100,
+            payload: {
+              hookEventName: "PreToolUse",
+              conversationId: "sim-fe",
+              lastUserInput: "[role:frontend]",
+              toolCall: { name: "edit_file", args: { Path: "packages/web/src/OfficeCanvas.tsx" } }
+            }
+          },
+          {
+            delay: 2600,
+            payload: {
+              hookEventName: "PreToolUse",
+              conversationId: "sim-be",
+              lastUserInput: "[role:backend]",
+              toolCall: { name: "edit_file", args: { Path: "packages/server/src/server.ts" } }
+            }
+          },
+          {
+            delay: 3500,
+            payload: {
+              hookEventName: "PreToolUse",
+              conversationId: "sim-qa",
+              lastUserInput: "[role:qa]",
+              toolCall: { name: "run_command", args: { CommandLine: "npm run test:m1" } }
+            }
+          },
+          {
+            delay: 4600,
+            payload: { hookEventName: "Stop", conversationId: "sim-owner", lastUserInput: "[role:owner]", fullyIdle: true }
+          },
+          {
+            delay: 4900,
+            payload: { hookEventName: "Stop", conversationId: "sim-pm", lastUserInput: "[role:pm]", fullyIdle: true }
+          },
+          {
+            delay: 5200,
+            payload: { hookEventName: "Stop", conversationId: "sim-fe", lastUserInput: "[role:frontend]", fullyIdle: true }
+          },
+          {
+            delay: 5500,
+            payload: { hookEventName: "Stop", conversationId: "sim-be", lastUserInput: "[role:backend]", fullyIdle: true }
+          },
+          {
+            delay: 5900,
+            payload: { hookEventName: "Stop", conversationId: "sim-qa", lastUserInput: "[role:qa]", fullyIdle: true }
+          }
+        ];
+
+        for (const step of steps) {
+          const t = setTimeout(() => {
+            const { event, agent } = store.ingestAgyHook(step.payload, "system");
+            broadcast({ type: "event", data: event, agent });
+          }, step.delay);
+          t.unref();
+        }
+        return sendJson(res, 202, { started: true, steps: steps.length, tokenCost: 0 });
+      }
+
       if (req.method === "GET" && pathname === "/api/v1/roles") {
         return sendJson(res, 200, { roles: store.getRoles() });
       }

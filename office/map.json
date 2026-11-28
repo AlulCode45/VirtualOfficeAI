@@ -1,0 +1,103 @@
+{
+  "mapId": "modern-office-v1",
+  "name": "Virtual Office AI - HQ",
+  "width": 1120,
+  "height": 660,
+  "zones": [
+    {
+      "zoneId": "zone-exec",
+      "label": "Executive Suite (Owner)",
+      "x": 40,
+      "y": 90,
+      "w": 310,
+      "h": 215,
+      "floorColor": "#EFE7DA",
+      "accentColor": "#1E3A5F"
+    },
+    {
+      "zoneId": "zone-pm",
+      "label": "PM & Planning Hub",
+      "x": 385,
+      "y": 90,
+      "w": 330,
+      "h": 215,
+      "floorColor": "#E8F0EE",
+      "accentColor": "#0F766E"
+    },
+    {
+      "zoneId": "zone-lounge",
+      "label": "Reception & Pantry Lounge",
+      "x": 750,
+      "y": 90,
+      "w": 330,
+      "h": 215,
+      "floorColor": "#F3ECE2",
+      "accentColor": "#B45309"
+    },
+    {
+      "zoneId": "zone-eng",
+      "label": "Engineering Bay (Frontend & Backend)",
+      "x": 40,
+      "y": 345,
+      "w": 675,
+      "h": 270,
+      "floorColor": "#E7EEF5",
+      "accentColor": "#2563EB"
+    },
+    {
+      "zoneId": "zone-qa",
+      "label": "QA & Testing Lab",
+      "x": 750,
+      "y": 345,
+      "w": 330,
+      "h": 270,
+      "floorColor": "#EFEBF7",
+      "accentColor": "#7C3AED"
+    }
+  ],
+  "props": [
+    { "id": "owner-chair", "file": "Tiles/Furniture/office_furniture_chair_task_01.png", "x": 195, "y": 176, "scale": 0.34, "layer": "back" },
+    { "id": "owner-desk", "file": "Tiles/Furniture/office_furniture_desk_corner_l_01.png", "x": 195, "y": 230, "scale": 0.56 },
+    { "id": "owner-laptop", "file": "Tiles/Electronics/office_electronics_laptop_open_off_01.png", "x": 182, "y": 202, "scale": 0.24, "zBoost": 40 },
+    { "id": "owner-lamp", "file": "Tiles/Electronics/office_electronics_lamp_desk_01.png", "x": 244, "y": 196, "scale": 0.22, "zBoost": 42 },
+    { "id": "owner-plant", "file": "Tiles/Decor/office_decor_tree_indoor_01.png", "x": 78, "y": 158, "scale": 0.38 },
+    { "id": "owner-cabinet", "file": "Tiles/Furniture/office_furniture_credenza_low_01.png", "x": 288, "y": 146, "scale": 0.42 },
+
+    { "id": "pm-chair", "file": "Tiles/Furniture/office_furniture_chair_task_01.png", "x": 545, "y": 176, "scale": 0.34, "layer": "back" },
+    { "id": "pm-desk", "file": "Tiles/Furniture/office_furniture_desk_modesty_panel_01.png", "x": 545, "y": 230, "scale": 0.54 },
+    { "id": "pm-monitor", "file": "Tiles/Electronics/office_electronics_monitor_single_off_01.png", "x": 540, "y": 202, "scale": 0.25, "zBoost": 40 },
+    { "id": "pm-clipboard", "file": "Tiles/Props/office_props_clipboard_blank_01.png", "x": 595, "y": 206, "scale": 0.16, "zBoost": 42 },
+    { "id": "pm-plant", "file": "Tiles/Decor/office_decor_plant_snake_01.png", "x": 420, "y": 152, "scale": 0.32 },
+    { "id": "pm-projector", "file": "Tiles/Electronics/office_electronics_projector_01.png", "x": 656, "y": 156, "scale": 0.26 },
+    { "id": "pm-clock", "file": "Tiles/Electronics/office_electronics_clock_wall_01.png", "x": 545, "y": 76, "scale": 0.24 },
+
+    { "id": "lounge-counter", "file": "Tiles/Furniture/office_furniture_counter_reception_curved_01.png", "x": 865, "y": 215, "scale": 0.50 },
+    { "id": "lounge-fridge", "file": "Tiles/Decor/office_decor_refrigerator_compact_01.png", "x": 1030, "y": 165, "scale": 0.36 },
+    { "id": "lounge-plant", "file": "Tiles/Decor/office_decor_plant_palm_01.png", "x": 785, "y": 155, "scale": 0.36 },
+    { "id": "lounge-copier", "file": "Tiles/Electronics/office_electronics_copier_multifunction_01.png", "x": 1020, "y": 258, "scale": 0.36 },
+    { "id": "lounge-artwork", "file": "Tiles/Decor/office_decor_artwork_abstract_01.png", "x": 910, "y": 76, "scale": 0.28 },
+
+    { "id": "fe-chair", "file": "Tiles/Furniture/office_furniture_chair_task_01.png", "x": 205, "y": 465, "scale": 0.34, "layer": "back" },
+    { "id": "fe-desk", "file": "Tiles/Furniture/office_furniture_desk_straight_01.png", "x": 205, "y": 518, "scale": 0.56 },
+    { "id": "fe-monitor", "file": "Tiles/Electronics/office_electronics_monitor_single_off_01.png", "x": 195, "y": 488, "scale": 0.28, "zBoost": 40 },
+    { "id": "fe-headphones", "file": "Tiles/Props/office_props_headphones_01.png", "x": 252, "y": 494, "scale": 0.16, "zBoost": 42 },
+    { "id": "fe-tower", "file": "Tiles/Electronics/office_electronics_computer_tower_01.png", "x": 122, "y": 530, "scale": 0.28 },
+    { "id": "fe-plant", "file": "Tiles/Decor/office_decor_plant_broadleaf_01.png", "x": 76, "y": 410, "scale": 0.34 },
+
+    { "id": "eng-partition", "file": "Tiles/Decor/office_decor_partition_fabric_01.png", "x": 370, "y": 500, "scale": 0.44 },
+
+    { "id": "be-chair", "file": "Tiles/Furniture/office_furniture_chair_task_01.png", "x": 535, "y": 465, "scale": 0.34, "layer": "back" },
+    { "id": "be-desk", "file": "Tiles/Furniture/office_furniture_desk_standing_01.png", "x": 535, "y": 518, "scale": 0.56 },
+    { "id": "be-monitor", "file": "Tiles/Electronics/office_electronics_monitor_single_off_01.png", "x": 520, "y": 486, "scale": 0.28, "zBoost": 40 },
+    { "id": "be-laptop", "file": "Tiles/Electronics/office_electronics_laptop_open_off_01.png", "x": 572, "y": 492, "scale": 0.22, "zBoost": 42 },
+    { "id": "be-ups", "file": "Tiles/Electronics/office_electronics_ups_01.png", "x": 625, "y": 528, "scale": 0.26 },
+    { "id": "be-mug", "file": "Tiles/Props/office_props_mug_01.png", "x": 475, "y": 495, "scale": 0.14, "zBoost": 42 },
+
+    { "id": "qa-chair", "file": "Tiles/Furniture/office_furniture_chair_task_01.png", "x": 910, "y": 465, "scale": 0.34, "layer": "back" },
+    { "id": "qa-desk", "file": "Tiles/Furniture/office_furniture_desk_straight_01.png", "x": 910, "y": 518, "scale": 0.54 },
+    { "id": "qa-monitor", "file": "Tiles/Electronics/office_electronics_monitor_single_off_01.png", "x": 905, "y": 488, "scale": 0.27, "zBoost": 40 },
+    { "id": "qa-cabinet", "file": "Tiles/Furniture/office_furniture_cabinet_filing_tall_01.png", "x": 1032, "y": 438, "scale": 0.38 },
+    { "id": "qa-printer", "file": "Tiles/Electronics/office_electronics_printer_small_01.png", "x": 798, "y": 420, "scale": 0.28 },
+    { "id": "qa-bin", "file": "Tiles/Decor/office_decor_bin_recycling_01.png", "x": 1035, "y": 565, "scale": 0.26 }
+  ]
+}
