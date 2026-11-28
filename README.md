@@ -14,8 +14,12 @@ Watch your AI team (**Owner**, **Project Manager**, **Frontend**, **Backend**, *
 
 ---
 
-## Key Features (v0.4)
+## Key Features (v0.5)
 
+- **CLI-Simple Spotlight Command Bar + Ordered Work Timeline**:
+  - Type 1 prompt in the bottom command bar and press **`Enter`** — just like `agy` CLI.
+  - Choose **`★ Tim Urut (PM → BE → FE → QA)`** to automatically run a sequential multi-role pipeline (each role receives the previous step's summary with zero concurrency race conditions) or pick a single role.
+  - Unified right-side **Work Timeline Panel** displays a visual stepper (`PM → BACKEND → FRONTEND → QA`), chronological cards (`#1 -> #2 -> #3 -> #4`), rich Markdown outputs (`Copy` / `Expand ↗`), files changed, and token usage.
 - **Fullscreen Living Pixel Office (`100vw x 100vh`)**:
   - Edge-to-edge top-down RPG office with 5 department zones (*Executive Owner*, *PM Hub*, *Pantry & Coffee*, *Engineering Bay*, *QA Lab*).
   - **3 Interior Themes**: *Warm Oak (Cozy)*, *Cyber (Neon)*, and *Matcha (Pastel)* + **Day / Night Mode** (drifting clouds & sunbeams by day; twinkling stars, window rain, & monitor glow by night).
@@ -90,17 +94,23 @@ Starts all local services together (press `Ctrl+C` once to stop everything clean
 
 ---
 
-## Install into Other Projects (Multi-CLI)
+## Tutorial: Using Virtual Office AI on Any New Project (1 Command)
 
-Monitor `agy` or Claude Code sessions in any other repository on your machine:
+You **do not** need to clone `VirtualOfficeAI` into every project. Keep `VirtualOfficeAI` in one folder and point it at any new or existing project directory:
 
 ```bash
-# Antigravity CLI (agy)
-npm run vo:install -- /path/to/your-project
-
-# Antigravity CLI + Claude Code
-npm run vo:install -- /path/to/your-project --cli all
+cd VirtualOfficeAI
+node scripts/start-office.mjs --workspace /path/to/your-new-project
 ```
+
+What happens automatically:
+1. If `/path/to/your-new-project` does not exist yet, it is created automatically.
+2. `.agents/hooks.json` and the 5 `vo-role-*` skills are auto-installed into that project (preserving any existing hooks).
+3. All 3 local services start together — open **`http://127.0.0.1:5173/`**.
+4. In the bottom **Spotlight Command Bar**, keep **`★ Tim Urut (PM → BE → FE → QA)`** selected (or pick a single role), type your goal (e.g., *"Build a simple POS API and UI"*), and press **`Enter`**.
+5. Follow the ordered steps (`#1 PM → #2 Backend → #3 Frontend → #4 QA`) and read full Markdown outputs in the right-side **Work Timeline Panel**.
+
+*(For Claude Code or multi-CLI hook setup in another project, you can also run `npm run vo:install -- /path/to/your-project --cli all`.)*
 
 Universal hook ingestion endpoint for custom CLIs (`agy`, `claude`, `codex`, `gemini`, `generic`):
 ```text

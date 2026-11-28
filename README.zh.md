@@ -14,8 +14,12 @@
 
 ---
 
-## 核心特性 (v0.4)
+## 核心特性 (v0.5)
 
+- **像 CLI 一样简单的底部命令栏 + 顺序工作时间线（Work Timeline）**：
+  - 在底部 **Spotlight Command Bar** 中输入指令并按 **`Enter`** 即可启动，无需在多个弹窗间来回切换。
+  - 选择 **`★ Tim Urut (PM → BE → FE → QA)`** 自动按顺序依次执行多角色流水线（每个角色都会继承上一步的精简摘要，杜绝并发冲突），或单独指定某个角色。
+  - 右侧统一 **Work Timeline 面板**展示阶段进度条（`PM → BACKEND → FRONTEND → QA`）、按顺序排列的任务卡片（`#1 -> #2 -> #3 -> #4`）、Markdown 富文本输出（支持 `Copy` / 全屏阅读 `Perbesar ↗`）、修改文件及 Token 统计。
 - **全屏沉浸式像素办公室 (`100vw x 100vh`)**：
   - 铺满视口的 2D 俯视角 RPG 办公室，包含 5 大功能分区（*高管区*、*PM 规划区*、*茶水间*、*工程研发区*、*QA 测试实验室*）。
   - **3 套室内主题**：*Warm Oak（暖橡木）*、*Cyber（赛博霓虹）*、*Matcha（抹茶工作室）* + **日/夜模式切换**（白天飘云与阳光尘埃；夜晚星光、窗外细雨与显示器微光）。
@@ -90,17 +94,23 @@ npm run office
 
 ---
 
-## 安装到其他项目（支持 Multi-CLI）
+## 使用教程：在其他新项目中使用（仅需 1 条命令）
 
-将 Virtual Office AI 的实时监听与角色技能安装到你本地的任意其他仓库：
+你**无需**把 `VirtualOfficeAI` 克隆到每个新项目中。只需在本地保留一份 `VirtualOfficeAI`，启动时指向你的目标项目目录即可：
 
 ```bash
-# 仅 Antigravity CLI (agy)
-npm run vo:install -- /path/to/your-project
-
-# 同时支持 Antigravity CLI + Claude Code
-npm run vo:install -- /path/to/your-project --cli all
+cd VirtualOfficeAI
+node scripts/start-office.mjs --workspace /path/to/your-new-project
 ```
+
+脚本会自动完成以下全部准备工作：
+1. 如果目标目录 `/path/to/your-new-project` 尚不存在，自动创建。
+2. 自动将 `.agents/hooks.json` 与 5 个 `vo-role-*` 角色技能安装到目标项目（保留已有 Hook）。
+3. 一次性启动所有本地服务 —— 打开浏览器访问 **`http://127.0.0.1:5173/`**。
+4. 在底部 **Spotlight Command Bar** 中选择 **`★ Tim Urut (PM → BE → FE → QA)`**（或单个角色），输入目标（例如 *"构建一个 Simple POS 后端 API 与前端界面"*），按 **`Enter`** 发送。
+5. 在右侧 **Work Timeline 面板**中按顺序（`#1 PM → #2 Backend → #3 Frontend → #4 QA`）实时阅读每一步的完整输出。
+
+*（如需在其他项目中额外安装 Claude Code / 多 CLI 监听，可执行 `npm run vo:install -- /path/to/your-project --cli all`。）*
 
 通用 Multi-CLI Hook 接入端点（支持 `agy`、`claude`、`codex`、`gemini`、`generic`）：
 ```text

@@ -14,8 +14,12 @@ Pantau tim AI-mu (**Owner**, **Project Manager**, **Frontend**, **Backend**, **Q
 
 ---
 
-## Fitur Utama (v0.4)
+## Fitur Utama (v0.5)
 
+- **Spotlight Command Bar Semudah CLI + Work Timeline Urut**:
+  - Cukup ketik 1 perintah di kotak bawah lalu tekan **`Enter`** — semudah `agy` CLI.
+  - Pilih **`★ Tim Urut (PM → BE → FE → QA)`** untuk menjalankan tim secara berurutan otomatis (setiap role menerima ringkasan langkah sebelumnya tanpa *race condition*) atau pilih 1 role spesifik.
+  - Panel terpadu **Work Timeline** di sisi kanan menampilkan stepper progres (`PM → BACKEND → FRONTEND → QA`), kartu langkah urut (`#1 -> #2 -> #3 -> #4`), output Markdown rapi (`Copy` / `Perbesar ↗`), file yang diubah, dan total token.
 - **Fullscreen Living Pixel Office (`100vw x 100vh`)**:
   - Peta kantor 2D *top-down RPG* penuh layar dengan 5 zona (*Executive Owner*, *PM Hub*, *Pantry & Coffee*, *Engineering Bay*, *QA Lab*).
   - **3 Tema Interior**: *Warm Oak (Cozy)*, *Cyber (Neon)*, dan *Matcha (Pastel)* + toggle **Siang / Malam** (awan bergerak & sinar matahari siang; bintang, rintik hujan di jendela, & *monitor glow* malam hari).
@@ -90,17 +94,23 @@ Menjalankan seluruh layanan lokal sekaligus (tekan `Ctrl+C` sekali untuk menghen
 
 ---
 
-## Pasang di Proyek Lain (Multi-CLI)
+## Tutorial: Cara Pakai di Proyek Baru Lain (Cukup 1 Perintah)
 
-Pantau sesi `agy` atau Claude Code di repositori proyekmu yang lain:
+Kamu **tidak perlu** meng-clone `VirtualOfficeAI` ke setiap proyek baru. Simpan `VirtualOfficeAI` di 1 folder saja, lalu arahkan langsung ke folder proyek barumu:
 
 ```bash
-# Antigravity CLI (agy)
-npm run vo:install -- /path/ke/proyek-lain
-
-# Antigravity CLI + Claude Code
-npm run vo:install -- /path/ke/proyek-lain --cli all
+cd VirtualOfficeAI
+node scripts/start-office.mjs --workspace /path/ke/proyek-barumu
 ```
+
+Yang terjadi otomatis:
+1. Jika folder `/path/ke/proyek-barumu` belum ada, folder dibuatkan otomatis.
+2. `.agents/hooks.json` dan 5 skill `vo-role-*` otomatis dipasang ke proyek tersebut (tanpa menimpa hook lain).
+3. Seluruh layanan lokal menyala bersamaan — buka **`http://127.0.0.1:5173/`**.
+4. Di **Spotlight Command Bar** bawah, pilih **`★ Tim Urut (PM → BE → FE → QA)`** (atau 1 role saja), ketik perintahmu (mis. *"Buat API & UI kasir simple POS"*), lalu tekan **`Enter`**.
+5. Pantau pengerjaan urut (`#1 PM → #2 Backend → #3 Frontend → #4 QA`) dan baca output lengkapnya di panel **Work Timeline** sebelah kanan.
+
+*(Untuk memasang hook Claude Code / Multi-CLI di proyek lain, jalankan `npm run vo:install -- /path/ke/proyek-lain --cli all`.)*
 
 Endpoint hook universal untuk CLI lain (`agy`, `claude`, `codex`, `gemini`, `generic`):
 ```text
