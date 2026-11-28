@@ -12,22 +12,42 @@ import { OfficeCanvas } from "./canvas/OfficeCanvas";
 import { getStateMeta } from "./canvas/pixelSprites";
 import type { LightingMode } from "./canvas/pixelOfficeBg";
 
+const ROLE_ICON: Record<string, string> = {
+  owner: "OW",
+  pm: "PM",
+  frontend: "FE",
+  backend: "BE",
+  qa: "QA"
+};
+
 export const App: React.FC = () => {
   const [roles, setRoles] = useState<RoleProfile[]>([]);
   const [agents, setAgents] = useState<AgentRuntimeState[]>([]);
   const [events, setEvents] = useState<OfficeEvent[]>([]);
   const [tasks, setTasks] = useState<TaskRun[]>([]);
-  const [selectedRoleId, setSelectedRoleId] = useState<string>("backend");
+  const [selectedRoleId, setSelectedRoleId] = useState<string | null>(null);
+  const [showFeed, setShowFeed] = useState(false);
   const [wsStatus, setWsStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
   const [reducedMotion, setReducedMotion] = useState(false);
   const [lightingMode, setLightingMode] = useState<LightingMode>("day");
 
-  // Task dispatch form state
+  // Floating command card state
   const [prompt, setPrompt] = useState("");
   const [effort, setEffort] = useState<EffortLevel>("low");
   const [dispatching, setDispatching] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const reconnectTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSelectedRoleId(null);
+        setShowFeed(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   useEffect(() => {
     let ws: WebSocket | null = null;
@@ -95,23 +115,29 @@ export const App: React.FC = () => {
   }, []);
 
   const selectedRole = useMemo(
-    () => roles.find((r) => r.roleId === selectedRoleId) ?? roles[0] ?? null,
+    () => (selectedRoleId ? roles.find((r) => r.roleId === selectedRoleId) ?? null : null),
     [roles, selectedRoleId]
   );
 
   const selectedAgent = useMemo(
-    () => agents.find((a) => a.roleId === selectedRole?.roleId) ?? null,
+    () => (selectedRole ? agents.find((a) => a.roleId === selectedRole.roleId) ?? null : null),
     [agents, selectedRole]
   );
 
   const selectedRoleTasks = useMemo(
-    () => tasks.filter((t) => t.roleId === selectedRole?.roleId).slice(0, 5),
+    () => (selectedRole ? tasks.filter((t) => t.roleId === selectedRole.roleId).slice(0, 3) : []),
     [tasks, selectedRole]
+  );
+
+  const activeCount = useMemo(
+    () => agents.filter((a) => a.state !== "idle").length,
+    [agents]
   );
 
   useEffect(() => {
     if (selectedRole) {
       setEffort(selectedRole.defaultEffort);
+      setFeedback(null);
     }
   }, [selectedRole?.roleId]);
 
@@ -140,7 +166,7 @@ export const App: React.FC = () => {
         setFeedback({ kind: "err", text: data.error || "Gagal mengirim tugas ke agy." });
       } else {
         setPrompt("");
-        setFeedback({ kind: "ok", text: `Tugas dikirim ke ${selectedRole.name} (effort: ${effort}).` });
+        setFeedback({ kind: "ok", text: `Tugas dikirim ke ${selectedRole.name}!` });
       }
     } catch {
       setFeedback({ kind: "err", text: "Bridge Server tidak dapat dihubungi." });
@@ -154,209 +180,247 @@ export const App: React.FC = () => {
   };
 
   const handleSimulate = async () => {
-    setFeedback(null);
     await fetch("/api/v1/simulate", { method: "POST" });
   };
 
   return (
-    <div className="app-layout">
-      <header className="topbar">
-        <div className="topbar-left">
-          <div className="brand-dot" />
-          <div>
-            <h1>Virtual Office AI</h1>
-            <p className="subtitle">Antigravity CLI (`agy`) Realtime 2D HQ &bull; Zero-Token Observer</p>
-          </div>
+    <div className={`fullscreen-stage theme-${lightingMode}`}>
+      {/* Fullscreen Interactive Pixel Office */}
+      <OfficeCanvas
+        roles={roles}
+        agents={agents}
+        selectedRoleId={selectedRoleId}
+        reducedMotion={reducedMotion}
+        lightingMode={lightingMode}
+        onSelectRole={(id) => {
+          setSelectedRoleId((prev) => (prev === id ? null : id));
+          if (id) setShowFeed(false);
+        }}
+      />
+
+      {/* HUD Top-Left: Minimal Floating Status Pill */}
+      <div className="hud-top-left">
+        <div className="hud-pill">
+          <span className={`live-dot dot-${wsStatus}`} />
+          <span className="hud-title">VIRTUAL OFFICE HQ</span>
+          <span className="hud-divider" />
+          <span className="hud-stat">{activeCount} Active</span>
         </div>
-        <div className="topbar-actions">
-          <span className={`status-pill status-${wsStatus}`}>
-            {wsStatus === "connected" ? "Live Connected" : wsStatus === "connecting" ? "Connecting..." : "Reconnecting..."}
-          </span>
-          <a
-            href="http://127.0.0.1:4174/"
-            target="_blank"
-            rel="noreferrer"
-            className="btn-secondary"
-            style={{ textDecoration: "none" }}
-          >
-            Task Monitor &#8599;
-          </a>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => setLightingMode((m) => (m === "day" ? "night" : "day"))}
-          >
-            {lightingMode === "day" ? "Mode: Siang" : "Mode: Malam"}
-          </button>
-          <button type="button" className="btn-secondary" onClick={handleSimulate}>
-            Simulate Office (0 Token)
-          </button>
-          <label className="toggle-label">
-            <input
-              type="checkbox"
-              checked={reducedMotion}
-              onChange={(e) => setReducedMotion(e.target.checked)}
-            />
-            Reduced Motion
-          </label>
-        </div>
-      </header>
+      </div>
 
-      <main className="main-grid">
-        <section className="stage-panel">
-          <div className="role-strip" role="tablist" aria-label="Pilih Role Agent">
-            {roles.map((r) => {
-              const ag = agents.find((a) => a.roleId === r.roleId);
-              const meta = getStateMeta(ag?.state ?? "idle");
-              const isSelected = selectedRole?.roleId === r.roleId;
-              return (
-                <button
-                  key={r.roleId}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  className={`role-chip ${isSelected ? "active" : ""}`}
-                  onClick={() => setSelectedRoleId(r.roleId)}
-                >
-                  <span className="role-dot" style={{ background: r.avatarTheme.shirt }} />
-                  <span>{r.name}</span>
-                  <span className="mini-badge" style={{ background: meta.bg, color: meta.fg }}>
-                    {meta.label}
-                  </span>
-                </button>
-              );
-            })}
+      {/* HUD Top-Right: Floating Action Orbs (No Navbar!) */}
+      <div className="hud-top-right">
+        <button
+          type="button"
+          className="hud-orb orb-play"
+          onClick={handleSimulate}
+          title="Simulate Office Activity (0 Token)"
+          aria-label="Simulate Office Activity"
+        >
+          <span className="orb-icon">&#9654;</span>
+          <span className="orb-label">Demo</span>
+        </button>
+
+        <button
+          type="button"
+          className="hud-orb"
+          onClick={() => setLightingMode((m) => (m === "day" ? "night" : "day"))}
+          title={lightingMode === "day" ? "Ganti ke Mode Malam" : "Ganti ke Mode Siang"}
+          aria-label="Toggle Day or Night Mode"
+        >
+          <span className="orb-icon">{lightingMode === "day" ? "☀" : "☾"}</span>
+          <span className="orb-label">{lightingMode === "day" ? "Siang" : "Malam"}</span>
+        </button>
+
+        <a
+          href="http://127.0.0.1:4174/"
+          target="_blank"
+          rel="noreferrer"
+          className="hud-orb"
+          title="Buka Live Task Monitor Server (Port 4174)"
+          aria-label="Open Live Task Monitor"
+        >
+          <span className="orb-icon">&#9776;</span>
+          <span className="orb-label">Tasks</span>
+        </a>
+
+        <button
+          type="button"
+          className={`hud-orb ${showFeed ? "orb-active" : ""}`}
+          onClick={() => {
+            setShowFeed((v) => !v);
+            setSelectedRoleId(null);
+          }}
+          title="Live Activity Feed"
+          aria-label="Toggle Live Activity Feed"
+        >
+          <span className="orb-icon">&#9889;</span>
+          <span className="orb-label">Feed</span>
+          {events.length > 0 && <span className="orb-count">{events.length}</span>}
+        </button>
+
+        <button
+          type="button"
+          className={`hud-orb ${reducedMotion ? "orb-active" : ""}`}
+          onClick={() => setReducedMotion((v) => !v)}
+          title="Toggle Reduced Motion"
+          aria-label="Toggle Reduced Motion"
+        >
+          <span className="orb-icon">&#9208;</span>
+        </button>
+      </div>
+
+      {/* Floating Live Activity Popover (only when toggled) */}
+      {showFeed && (
+        <div className="floating-feed-popover" role="dialog" aria-label="Live Activity Feed">
+          <div className="popover-head">
+            <strong>Live Activity Feed</strong>
+            <button type="button" className="icon-close" onClick={() => setShowFeed(false)} aria-label="Tutup">
+              &times;
+            </button>
           </div>
-
-          <OfficeCanvas
-            roles={roles}
-            agents={agents}
-            selectedRoleId={selectedRole?.roleId ?? null}
-            reducedMotion={reducedMotion}
-            lightingMode={lightingMode}
-            onSelectRole={setSelectedRoleId}
-          />
-        </section>
-
-        <aside className="sidebar-panel">
-          {selectedRole && (
-            <div className="card">
-              <div className="card-header">
-                <div>
-                  <h2>{selectedRole.name}</h2>
-                  <p className="muted">{selectedRole.title}</p>
-                </div>
-                <span
-                  className="mini-badge"
-                  style={{
-                    background: getStateMeta(selectedAgent?.state ?? "idle").bg,
-                    color: getStateMeta(selectedAgent?.state ?? "idle").fg
-                  }}
-                >
-                  {getStateMeta(selectedAgent?.state ?? "idle").label}
-                </span>
-              </div>
-
-              <div className="meta-row">
-                <span>Mode: <code>{selectedRole.executionMode}</code></span>
-                <span>SOP: <code>{selectedRole.skillPath.split("/").slice(-2).join("/")}</code></span>
-              </div>
-
-              <form onSubmit={handleDispatch} className="dispatch-form">
-                <label htmlFor="task-prompt" className="field-label">
-                  Tugaskan ke {selectedRole.name} (via lokal <code>agy</code>)
-                </label>
-                <textarea
-                  id="task-prompt"
-                  rows={3}
-                  value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
-                  placeholder={`Contoh: Review file atau jalankan test sesuai SOP ${selectedRole.name}...`}
-                />
-                <div className="form-footer">
-                  <select
-                    aria-label="Effort Level"
-                    value={effort}
-                    onChange={(e) => setEffort(e.target.value as EffortLevel)}
-                  >
-                    <option value="low">Effort: Low (Hemat Token)</option>
-                    <option value="medium">Effort: Medium</option>
-                    <option value="high">Effort: High</option>
-                  </select>
-                  <button type="submit" className="btn-primary" disabled={dispatching}>
-                    {dispatching ? "Mengirim..." : "Kirim Tugas"}
-                  </button>
-                </div>
-                {feedback && (
-                  <p className={`feedback ${feedback.kind === "err" ? "feedback-err" : "feedback-ok"}`}>
-                    {feedback.text}
-                  </p>
-                )}
-              </form>
-
-              {selectedRoleTasks.length > 0 && (
-                <div className="task-list">
-                  <h3>Riwayat Tugas ({selectedRole.name})</h3>
-                  {selectedRoleTasks.map((t) => (
-                    <div key={t.taskId} className="task-item">
-                      <div className="task-top">
-                        <strong>{t.status.toUpperCase()}</strong>
-                        {t.status === "running" && (
-                          <button
-                            type="button"
-                            className="btn-cancel"
-                            onClick={() => handleCancelTask(t.taskId)}
-                          >
-                            Cancel
-                          </button>
-                        )}
+          <div className="feed-list">
+            {events.length === 0 ? (
+              <p className="empty-state">
+                Belum ada aktivitas. Klik <strong>Demo</strong> di kanan atas atau jalankan <code>agy</code> di terminal.
+              </p>
+            ) : (
+              events
+                .slice()
+                .reverse()
+                .slice(0, 30)
+                .map((ev) => {
+                  const meta = getStateMeta(ev.payload.mappedState);
+                  return (
+                    <div key={ev.eventId} className="feed-item">
+                      <div className="feed-meta">
+                        <span className="feed-role">{ev.roleId.toUpperCase()}</span>
+                        <span className="mini-badge" style={{ background: meta.bg, color: meta.fg }}>
+                          {meta.label}
+                        </span>
+                        <span className="feed-time">{ev.timestamp.slice(11, 19)}</span>
                       </div>
-                      <p className="task-prompt-preview">{t.prompt}</p>
-                      {t.summary && <p className="task-summary">{t.summary}</p>}
-                      {t.errorMessage && <p className="task-error">{t.errorMessage}</p>}
+                      <p className="feed-summary">{ev.payload.summary}</p>
                     </div>
-                  ))}
+                  );
+                })
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Floating Character Command Card (opens when clicking a character or dock avatar) */}
+      {selectedRole && (
+        <div className="floating-command-card" role="dialog" aria-label={`Perintah untuk ${selectedRole.name}`}>
+          <div className="popover-head">
+            <div className="cmd-role-head">
+              <span className="cmd-avatar" style={{ background: selectedRole.avatarTheme.shirt }}>
+                {ROLE_ICON[selectedRole.roleId] ?? selectedRole.roleId.slice(0, 2).toUpperCase()}
+              </span>
+              <div>
+                <strong>{selectedRole.name}</strong>
+                <div className="cmd-sub">
+                  {selectedRole.title} &bull; <code>{selectedRole.executionMode}</code>
                 </div>
-              )}
+              </div>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span
+                className="mini-badge"
+                style={{
+                  background: getStateMeta(selectedAgent?.state ?? "idle").bg,
+                  color: getStateMeta(selectedAgent?.state ?? "idle").fg
+                }}
+              >
+                {getStateMeta(selectedAgent?.state ?? "idle").label}
+              </span>
+              <button
+                type="button"
+                className="icon-close"
+                onClick={() => setSelectedRoleId(null)}
+                aria-label="Tutup panel karakter"
+              >
+                &times;
+              </button>
+            </div>
+          </div>
+
+          <form onSubmit={handleDispatch} className="dispatch-form">
+            <textarea
+              rows={2}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder={`Beri tugas ke ${selectedRole.name} (dijalankan via agy lokal)...`}
+            />
+            <div className="form-footer">
+              <select
+                aria-label="Effort Level"
+                value={effort}
+                onChange={(e) => setEffort(e.target.value as EffortLevel)}
+              >
+                <option value="low">Effort: Low (Hemat Token)</option>
+                <option value="medium">Effort: Medium</option>
+                <option value="high">Effort: High</option>
+              </select>
+              <button type="submit" className="btn-primary" disabled={dispatching}>
+                {dispatching ? "Mengirim..." : "Kirim Tugas"}
+              </button>
+            </div>
+            {feedback && (
+              <p className={`feedback ${feedback.kind === "err" ? "feedback-err" : "feedback-ok"}`}>
+                {feedback.text}
+              </p>
+            )}
+          </form>
+
+          {selectedRoleTasks.length > 0 && (
+            <div className="mini-tasks">
+              {selectedRoleTasks.map((t) => (
+                <div key={t.taskId} className="mini-task-row">
+                  <span className="mini-task-status">{t.status.toUpperCase()}</span>
+                  <span className="mini-task-text">{t.prompt}</span>
+                  {t.status === "running" && (
+                    <button type="button" className="btn-cancel" onClick={() => handleCancelTask(t.taskId)}>
+                      Stop
+                    </button>
+                  )}
+                </div>
+              ))}
             </div>
           )}
+        </div>
+      )}
 
-          <div className="card feed-card">
-            <div className="card-header">
-              <h2>Live Activity Feed</h2>
-              <span className="muted">{events.length} events</span>
-            </div>
-            <div className="feed-list">
-              {events.length === 0 ? (
-                <p className="empty-state">
-                  Belum ada aktivitas. Jalankan <code>agy</code> di terminal atau klik{" "}
-                  <strong>Simulate Office (0 Token)</strong> di kanan atas.
-                </p>
-              ) : (
-                events
-                  .slice()
-                  .reverse()
-                  .slice(0, 40)
-                  .map((ev) => {
-                    const meta = getStateMeta(ev.payload.mappedState);
-                    return (
-                      <div key={ev.eventId} className="feed-item">
-                        <div className="feed-meta">
-                          <span className="feed-role">{ev.roleId.toUpperCase()}</span>
-                          <span className="mini-badge" style={{ background: meta.bg, color: meta.fg }}>
-                            {meta.label}
-                          </span>
-                          <span className="feed-time">{ev.timestamp.slice(11, 19)}</span>
-                        </div>
-                        <p className="feed-summary">{ev.payload.summary}</p>
-                      </div>
-                    );
-                  })
-              )}
-            </div>
-          </div>
-        </aside>
-      </main>
+      {/* HUD Bottom-Center: Floating Game Party Dock */}
+      <nav className="hud-party-dock" aria-label="Pilih Karakter Agent">
+        {roles.map((r) => {
+          const ag = agents.find((a) => a.roleId === r.roleId);
+          const st = ag?.state ?? "idle";
+          const meta = getStateMeta(st);
+          const isSelected = selectedRoleId === r.roleId;
+          return (
+            <button
+              key={r.roleId}
+              type="button"
+              className={`dock-slot ${isSelected ? "dock-selected" : ""} ${st !== "idle" ? "dock-busy" : ""}`}
+              onClick={() => {
+                setSelectedRoleId((prev) => (prev === r.roleId ? null : r.roleId));
+                setShowFeed(false);
+              }}
+              title={`${r.name} (${meta.label})`}
+            >
+              <span className="dock-avatar" style={{ background: r.avatarTheme.shirt }}>
+                {ROLE_ICON[r.roleId] ?? r.roleId.slice(0, 2).toUpperCase()}
+                <span
+                  className="dock-state-dot"
+                  style={{ background: st === "idle" ? "#94A3B8" : meta.fg }}
+                />
+              </span>
+              <span className="dock-name">{r.name}</span>
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 };

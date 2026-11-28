@@ -29,7 +29,7 @@ interface OfficeCanvasProps {
   selectedRoleId: string | null;
   reducedMotion: boolean;
   lightingMode: LightingMode;
-  onSelectRole: (roleId: string) => void;
+  onSelectRole: (roleId: string | null) => void;
 }
 
 interface AgentMotion {
@@ -400,7 +400,7 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
         onMouseLeave={() => setHoveredRoleId(null)}
         onClick={(e) => {
           const hit = findRoleAtClientPoint(e.clientX, e.clientY);
-          if (hit) onSelectRole(hit);
+          onSelectRole(hit);
         }}
         aria-label="Virtual Office AI Pixel Art 2D Interactive Canvas"
       />
