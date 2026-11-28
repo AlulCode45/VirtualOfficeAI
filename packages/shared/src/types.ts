@@ -158,6 +158,7 @@ export interface OfficeSettings {
   routerEffort: EffortLevel;
   useAiRouter: boolean;
   routerTimeoutSec: number;
+  taskTimeoutSec?: number;
   executionMode: ExecutionMode;
   useSandbox?: boolean;
   autoApproveCommands?: boolean;
@@ -172,6 +173,7 @@ export const DEFAULT_OFFICE_SETTINGS: OfficeSettings = {
   routerEffort: "low",
   useAiRouter: true,
   routerTimeoutSec: 30,
+  taskTimeoutSec: 0,
   executionMode: "auto",
   useSandbox: false,
   autoApproveCommands: false,

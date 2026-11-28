@@ -235,6 +235,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </label>
               </div>
 
+              <label className="settings-field">
+                <span>Batas Waktu Tugas / Timeout (detik — 0 = Tanpa Batas)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={3600}
+                  value={draft.taskTimeoutSec ?? 0}
+                  onChange={(e) => setDraft({ ...draft, taskTimeoutSec: Math.max(0, Number(e.target.value) || 0) })}
+                />
+                <small>Default <code>0</code> (tunggu sampai agent selesai, cocok untuk analisis proyek besar; bisa dihentikan kapan saja lewat tombol Stop).</small>
+              </label>
+
               <label className="settings-checkbox">
                 <input
                   type="checkbox"

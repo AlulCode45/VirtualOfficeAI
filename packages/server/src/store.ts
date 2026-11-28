@@ -91,6 +91,10 @@ export class OfficeStore {
         typeof patch.routerTimeoutSec === "number" && Number.isFinite(patch.routerTimeoutSec)
           ? Math.max(10, Math.min(180, Math.round(patch.routerTimeoutSec)))
           : this.settings.routerTimeoutSec,
+      taskTimeoutSec:
+        typeof patch.taskTimeoutSec === "number" && Number.isFinite(patch.taskTimeoutSec)
+          ? Math.max(0, Math.min(3600, Math.round(patch.taskTimeoutSec)))
+          : (this.settings.taskTimeoutSec ?? 0),
       executionMode:
         typeof patch.executionMode === "string" && validModes.has(patch.executionMode)
           ? patch.executionMode

@@ -372,17 +372,33 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
                                   </button>
                                 )}
                                 {(t.status === "failed" || t.status === "cancelled") && (
-                                  <button
-                                    type="button"
-                                    className="btn-ghost-xs"
-                                    title="Jalankan ulang tugas ini"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      onRetryTask(t);
-                                    }}
-                                  >
-                                    ↻ Ulangi
-                                  </button>
+                                  <>
+                                    {t.conversationId && (
+                                      <button
+                                        type="button"
+                                        className="btn-ghost-xs"
+                                        title="Lanjutkan sesi terakhir tanpa mengulang dari awal"
+                                        disabled={replyingTaskId === t.taskId}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          submitReply(t.taskId, "Lanjutkan dari langkah terakhir dan tuliskan laporan akhirnya.");
+                                        }}
+                                      >
+                                        ▶ Lanjutkan
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className="btn-ghost-xs"
+                                      title="Jalankan ulang tugas ini dari awal"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onRetryTask(t);
+                                      }}
+                                    >
+                                      ↻ Ulangi
+                                    </button>
+                                  </>
                                 )}
                                 <span
                                   className={`expand-toggle-btn ${isOpen ? "is-open" : ""}`}

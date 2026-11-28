@@ -305,14 +305,11 @@ export class TaskOrchestrator {
       rolePrompt += `Berperan sebagai ${role.name} (${role.title}). Tugas:\n${promptText}`;
     }
 
-    const args = [
-      "-p",
-      rolePrompt,
-      "--output-format",
-      "stream-json",
-      "--print-timeout",
-      `${role.maxTimeoutSec}s`
-    ];
+    const args = ["-p", rolePrompt, "--output-format", "stream-json"];
+    const taskTimeoutSec = settings.taskTimeoutSec ?? 0;
+    if (taskTimeoutSec > 0) {
+      args.push("--print-timeout", `${taskTimeoutSec}s`);
+    }
     // Only pass --mode when explicitly plan or accept-edits (omitting avoids "auto not available" warnings)
     if (executionMode === "plan" || executionMode === "accept-edits") {
       args.push("--mode", executionMode);
@@ -398,7 +395,8 @@ export class TaskOrchestrator {
 
           if (stepObj && typeof stepObj.step_type === "string" && stepObj.step_type !== "user_input") {
             const stState = typeof stepObj.state === "string" ? stepObj.state : "";
-            if (stepObj.step_type !== "agent_response") {
+            // Skip noisy generic tool ACTIVE/DONE frames because PostToolUse hook already logs exact tool + filename
+            if (stepObj.step_type !== "agent_response" && stepObj.step_type !== "tool") {
               this.store.appendTaskLog(taskId, "tool", `Step #${stepObj.step_index ?? "?"}: ${stepObj.step_type} (${stState})`);
               this.onBroadcast({ type: "task_updated", data: task });
             }
