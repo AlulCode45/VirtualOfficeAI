@@ -12,6 +12,7 @@
     "typecheck": "tsc -b packages/shared packages/server && npm --workspace @vo/web run typecheck",
     "build": "npm --workspace @vo/shared run build && npm --workspace @vo/server run build && npm --workspace @vo/web run build",
     "dev:server": "npm --workspace @vo/server run dev",
+    "dev:monitor": "npm --workspace @vo/server run dev:monitor",
     "dev:web": "npm --workspace @vo/web run dev",
     "test:m1": "npm --workspace @vo/server run test"
   },

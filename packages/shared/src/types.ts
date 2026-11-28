@@ -94,6 +94,7 @@ export interface TaskRun {
   finishedAt: string | null;
   summary: string | null;
   errorMessage: string | null;
+  totalTokens?: number | null;
 }
 
 export interface AgyHookPayload {

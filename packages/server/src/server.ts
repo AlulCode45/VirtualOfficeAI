@@ -231,6 +231,10 @@ export function createBridgeServer(options: BridgeServerOptions) {
         return sendJson(res, 200, { roles: store.getRoles() });
       }
 
+      if (req.method === "GET" && pathname === "/api/v1/tasks") {
+        return sendJson(res, 200, { tasks: store.getTasks().slice().reverse() });
+      }
+
       if (req.method === "POST" && pathname === "/api/v1/hooks/agy") {
         const body = (await readJsonBody(req)) as AgyHookPayload;
         const { event, agent } = store.ingestAgyHook(body, "agy_hook");

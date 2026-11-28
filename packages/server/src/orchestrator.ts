@@ -60,7 +60,8 @@ export class TaskOrchestrator {
       startedAt: new Date().toISOString(),
       finishedAt: null,
       summary: null,
-      errorMessage: null
+      errorMessage: null,
+      totalTokens: null
     };
     this.store.upsertTask(task);
 
@@ -137,6 +138,19 @@ export class TaskOrchestrator {
           if (convId && !task.conversationId) {
             task.conversationId = convId;
             this.store.bindConversationToRole(convId, role.roleId);
+          }
+          const usageObj =
+            (resultObj?.usage && typeof resultObj.usage === "object"
+              ? (resultObj.usage as Record<string, unknown>)
+              : null) ||
+            (parsed.step_update &&
+            typeof parsed.step_update === "object" &&
+            (parsed.step_update as Record<string, unknown>).usage &&
+            typeof (parsed.step_update as Record<string, unknown>).usage === "object"
+              ? ((parsed.step_update as Record<string, unknown>).usage as Record<string, unknown>)
+              : null);
+          if (usageObj && typeof usageObj.total_tokens === "number") {
+            task.totalTokens = usageObj.total_tokens;
           }
           const textCandidate =
             (typeof resultObj?.response === "string" && resultObj.response) ||

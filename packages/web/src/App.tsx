@@ -172,6 +172,15 @@ export const App: React.FC = () => {
           <span className={`status-pill status-${wsStatus}`}>
             {wsStatus === "connected" ? "Live Connected" : wsStatus === "connecting" ? "Connecting..." : "Reconnecting..."}
           </span>
+          <a
+            href="http://127.0.0.1:4174/"
+            target="_blank"
+            rel="noreferrer"
+            className="btn-secondary"
+            style={{ textDecoration: "none" }}
+          >
+            Task Monitor &#8599;
+          </a>
           <button
             type="button"
             className="btn-secondary"
