@@ -138,6 +138,35 @@ export interface AgyHookPayload {
   };
 }
 
+export interface ModelOption {
+  id: string;
+  label: string;
+}
+
+export interface OfficeSettings {
+  defaultModel: string;
+  routerModel: string;
+  defaultEffort: EffortLevel;
+  routerEffort: EffortLevel;
+  useAiRouter: boolean;
+  routerTimeoutSec: number;
+  executionMode: ExecutionMode;
+  extraDirs: string[];
+  cliBin: string;
+}
+
+export const DEFAULT_OFFICE_SETTINGS: OfficeSettings = {
+  defaultModel: "default",
+  routerModel: "default",
+  defaultEffort: "low",
+  routerEffort: "low",
+  useAiRouter: true,
+  routerTimeoutSec: 30,
+  executionMode: "auto",
+  extraDirs: [],
+  cliBin: "agy"
+};
+
 export interface OfficeSnapshot {
   workspaceName?: string;
   workspaceRoot?: string;
@@ -145,6 +174,7 @@ export interface OfficeSnapshot {
   agents: AgentRuntimeState[];
   recentEvents: OfficeEvent[];
   tasks: TaskRun[];
+  settings?: OfficeSettings;
   serverTime: string;
 }
 
@@ -152,4 +182,5 @@ export type WsMessage =
   | { type: "snapshot"; data: OfficeSnapshot }
   | { type: "event"; data: OfficeEvent; agent: AgentRuntimeState }
   | { type: "task_updated"; data: TaskRun }
-  | { type: "roles_updated"; data: RoleProfile[] };
+  | { type: "roles_updated"; data: RoleProfile[] }
+  | { type: "settings_updated"; data: OfficeSettings };

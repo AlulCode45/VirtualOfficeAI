@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import type {
-  AgentRuntimeState,
-  EffortLevel,
-  OfficeEvent,
-  OfficeSnapshot,
-  RoleProfile,
-  TaskRun,
-  WsMessage
+import {
+  DEFAULT_OFFICE_SETTINGS,
+  type AgentRuntimeState,
+  type EffortLevel,
+  type OfficeEvent,
+  type OfficeSettings,
+  type OfficeSnapshot,
+  type RoleProfile,
+  type TaskRun,
+  type WsMessage
 } from "@vo/shared";
 import { OfficeCanvas } from "./canvas/OfficeCanvas";
 import { getStateMeta } from "./canvas/pixelSprites";
@@ -15,6 +17,7 @@ import type { OfficeTheme } from "./canvas/officeAtmosphere";
 import { soundEngine, type LocalAudioTrack } from "./audio/soundEngine";
 import { HireRoleModal } from "./components/RoleModals";
 import { GuideModal } from "./components/GuideModal";
+import { SettingsModal } from "./components/SettingsModal";
 import { WorkTimelinePanel } from "./components/WorkTimelinePanel";
 
 export const App: React.FC = () => {
@@ -30,6 +33,8 @@ export const App: React.FC = () => {
   const [showAudio, setShowAudio] = useState(false);
   const [showHire, setShowHire] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [settings, setSettings] = useState<OfficeSettings>({ ...DEFAULT_OFFICE_SETTINGS });
   const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
   const [skillDraft, setSkillDraft] = useState("");
   const [skillSaving, setSkillSaving] = useState(false);
@@ -66,6 +71,7 @@ export const App: React.FC = () => {
         setShowAudio(false);
         setShowHire(false);
         setShowGuide(false);
+        setShowSettings(false);
         setEditingRoleId(null);
       }
     };
@@ -121,6 +127,13 @@ export const App: React.FC = () => {
             setAgents(snap.agents);
             setEvents(snap.recentEvents);
             setTasks(snap.tasks);
+            if (snap.settings) {
+              setSettings(snap.settings);
+              setEffort(snap.settings.defaultEffort);
+            }
+          } else if (msg.type === "settings_updated") {
+            setSettings(msg.data);
+            setEffort(msg.data.defaultEffort);
           } else if (msg.type === "event") {
             setEvents((prev) => [...prev.slice(-119), msg.data]);
             if (msg.data.payload.mappedState === "talking") soundEngine.playHandoff();
@@ -356,6 +369,15 @@ export const App: React.FC = () => {
         </button>
         <button
           type="button"
+          className={`hud-orb ${showSettings ? "orb-active" : ""}`}
+          onClick={() => setShowSettings((v) => !v)}
+          title="Pengaturan Model, AI Router & Workspace"
+        >
+          <span className="orb-icon">&#9881;</span>
+          <span className="orb-label">Settings</span>
+        </button>
+        <button
+          type="button"
           className={`hud-orb ${showGuide ? "orb-active" : ""}`}
           onClick={() => setShowGuide((v) => !v)}
           title="Panduan Penggunaan"
@@ -468,6 +490,22 @@ export const App: React.FC = () => {
       )}
 
       {showGuide && <GuideModal onClose={() => setShowGuide(false)} />}
+
+      {showSettings && (
+        <SettingsModal
+          settings={settings}
+          roles={roles}
+          onClose={() => setShowSettings(false)}
+          onSaved={(next) => {
+            setSettings(next);
+            setEffort(next.defaultEffort);
+            triggerToast(`Pengaturan disimpan (Model: ${next.defaultModel})`);
+          }}
+          onRoleUpdated={() => {
+            triggerToast("Model per-role berhasil diperbarui!");
+          }}
+        />
+      )}
 
       {/* Bottom Spotlight Command Bar (As easy as agy CLI!) */}
       <div className="spotlight-command-bar">

@@ -10,6 +10,7 @@ import {
   redactString,
   type EffortLevel,
   type MissionStep,
+  type ModelOption,
   type RoleProfile,
   type TaskRun
 } from "@vo/shared";
@@ -149,11 +150,59 @@ export class TaskOrchestrator {
   private readonly store: OfficeStore;
   private readonly onBroadcast: (msg: unknown) => void;
   private readonly activeProcesses = new Map<string, ChildProcess>();
+  private cachedModels: { at: number; models: ModelOption[] } | null = null;
 
   constructor(workspaceRoot: string, store: OfficeStore, onBroadcast: (msg: unknown) => void) {
     this.workspaceRoot = workspaceRoot;
     this.store = store;
     this.onBroadcast = onBroadcast;
+  }
+
+  /**
+   * Queries `agy models` to dynamically list models available on this machine (cached 5 min).
+   */
+  public async listAvailableModels(forceRefresh = false): Promise<ModelOption[]> {
+    if (!forceRefresh && this.cachedModels && Date.now() - this.cachedModels.at < 5 * 60_000) {
+      return this.cachedModels.models;
+    }
+    const settings = this.store.getSettings();
+    const cli = process.env.VO_AGY_BIN || settings.cliBin || "agy";
+    const models: ModelOption[] = [{ id: "default", label: "Default (Ikuti konfigurasi CLI)" }];
+
+    await new Promise<void>((resolve) => {
+      const child = spawn(cli, ["models"], {
+        cwd: this.workspaceRoot,
+        stdio: ["ignore", "pipe", "ignore"]
+      });
+      let out = "";
+      const timer = setTimeout(() => {
+        if (!child.killed) child.kill("SIGTERM");
+        resolve();
+      }, 8000);
+      timer.unref();
+      child.stdout.on("data", (chunk: Buffer) => {
+        out += chunk.toString("utf-8");
+      });
+      child.on("error", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      child.on("close", () => {
+        clearTimeout(timer);
+        const clean = out.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "");
+        for (const rawLine of clean.split(/\r?\n/)) {
+          const line = rawLine.replace(/^.*\r/, "").trim();
+          const m = line.match(/^([a-z0-9][a-z0-9._-]+)\s{2,}(.+)$/i);
+          if (m && !models.some((x) => x.id === m[1])) {
+            models.push({ id: m[1].trim(), label: m[2].trim() });
+          }
+        }
+        resolve();
+      });
+    });
+
+    this.cachedModels = { at: Date.now(), models };
+    return models;
   }
 
   public dispatchTask(input: DispatchTaskInput): { task: TaskRun; deduplicated: boolean } {
@@ -173,11 +222,16 @@ export class TaskOrchestrator {
       throw new Error("EMPTY_PROMPT");
     }
 
+    const settings = this.store.getSettings();
     const taskId = `task_${crypto.randomBytes(6).toString("hex")}`;
-    const model = input.model?.trim() || role.defaultModel || "default";
-    const effort = input.effort || role.defaultEffort || "low";
+    const roleModel = role.defaultModel && role.defaultModel !== "default" && role.defaultModel !== "auto" ? role.defaultModel : "";
+    const model = input.model?.trim() || roleModel || settings.defaultModel || "default";
+    const effort = input.effort || role.defaultEffort || settings.defaultEffort || "low";
+    const executionMode = role.executionMode || settings.executionMode || "auto";
 
-    const mentionedPaths = input.extraDirs?.length ? input.extraDirs : extractMentionedPaths(promptText);
+    const mentionedPaths = Array.from(
+      new Set([...(settings.extraDirs ?? []), ...(input.extraDirs?.length ? input.extraDirs : extractMentionedPaths(promptText))])
+    );
     const { found: extraDirs, missing: missingDirs } = resolveExistingDirs(mentionedPaths);
 
     const initialLogs: NonNullable<TaskRun["logs"]> = [];
@@ -243,7 +297,7 @@ export class TaskOrchestrator {
       "--output-format",
       "stream-json",
       "--mode",
-      role.executionMode,
+      executionMode,
       "--print-timeout",
       `${role.maxTimeoutSec}s`
     ];
@@ -260,10 +314,11 @@ export class TaskOrchestrator {
       args.push("--conversation", task.conversationId);
     }
 
+    const cli = process.env.VO_AGY_BIN || settings.cliBin || "agy";
     this.store.appendTaskLog(
       taskId,
       "info",
-      `Menjalankan agy (mode: ${role.executionMode}, effort: ${effort}, cwd: ${path.basename(this.workspaceRoot)})`
+      `Menjalankan ${cli} (model: ${model}, mode: ${executionMode}, effort: ${effort}, cwd: ${path.basename(this.workspaceRoot)})`
     );
 
     const startEvt = this.store.recordCustomEvent(
@@ -276,7 +331,7 @@ export class TaskOrchestrator {
     this.onBroadcast({ type: "event", data: startEvt.event, agent: startEvt.agent });
     this.onBroadcast({ type: "task_updated", data: task });
 
-    const child = spawn("agy", args, {
+    const child = spawn(cli, args, {
       cwd: this.workspaceRoot,
       stdio: ["ignore", "pipe", "pipe"],
       env: { ...process.env }
@@ -519,11 +574,16 @@ export class TaskOrchestrator {
    */
   public dispatchSmartWithAI(
     promptText: string,
-    effort: EffortLevel = "low"
+    effort?: EffortLevel
   ): { routingTask: TaskRun; detectedPaths: string[] } {
+    const settings = this.store.getSettings();
+    const effectiveEffort = effort || settings.defaultEffort || "low";
+    const routerModel = settings.routerModel || "default";
+    const routerEffort = settings.routerEffort || "low";
+    const routerTimeoutMs = (settings.routerTimeoutSec || 30) * 1000;
     const roles = this.store.getRoles();
     const routerRoleId = roles.some((r) => r.roleId === "pm") ? "pm" : (roles[0]?.roleId ?? "pm");
-    const detectedPaths = extractMentionedPaths(promptText);
+    const detectedPaths = Array.from(new Set([...(settings.extraDirs ?? []), ...extractMentionedPaths(promptText)]));
     const { found: extraDirs, missing: missingDirs } = resolveExistingDirs(detectedPaths);
     const nowIso = new Date().toISOString();
     const taskId = `route_${crypto.randomBytes(5).toString("hex")}`;
@@ -532,7 +592,7 @@ export class TaskOrchestrator {
       {
         ts: nowIso,
         kind: "route",
-        text: "🧠 AI Router (agy --effort low) sedang menganalisis prompt untuk menentukan role yang paling tepat..."
+        text: `🧠 AI Router (model: ${routerModel}, effort: ${routerEffort}) sedang menganalisis prompt untuk menentukan role yang paling tepat...`
       }
     ];
     if (extraDirs.length > 0) {
@@ -554,8 +614,8 @@ export class TaskOrchestrator {
       prompt: redactString(promptText),
       routingReason: "🧠 AI Router sedang menganalisis prompt & memilih role tim...",
       extraDirs,
-      model: "default",
-      effort: "low",
+      model: routerModel,
+      effort: routerEffort,
       status: "running",
       pid: null,
       startedAt: nowIso,
@@ -590,14 +650,19 @@ export class TaskOrchestrator {
       `2. Jika prompt berupa implementasi lintas frontend & backend (fullstack), pecah menjadi beberapa langkah berurutan (maksimal 4 langkah).`,
       `3. Pertahankan path folder asli yang disebut user di dalam prompt langkah.`,
       `4. Balas HANYA dengan JSON valid tanpa teks tambahan di luar JSON:`,
-      `{"routingReason":"alasan singkat dalam bahasa yang sama dengan user","steps":[{"roleId":"...","title":"...","prompt":"instruksi spesifik untuk role ini","effort":"${effort}"}]}`,
+      `{"routingReason":"alasan singkat dalam bahasa yang sama dengan user","steps":[{"roleId":"...","title":"...","prompt":"instruksi spesifik untuk role ini","effort":"${effectiveEffort}"}]}`,
       ``,
       `Prompt user:`,
       promptText
     ].join("\n");
 
-    const cli = process.env.VO_AGY_BIN || "agy";
-    const child = spawn(cli, ["-p", "--output-format", "stream-json", "--effort", "low", routerInstruction], {
+    const cli = process.env.VO_AGY_BIN || settings.cliBin || "agy";
+    const routerArgs = ["-p", "--output-format", "stream-json", "--effort", routerEffort];
+    if (routerModel && routerModel !== "default" && routerModel !== "auto") {
+      routerArgs.push("--model", routerModel);
+    }
+    routerArgs.push(routerInstruction);
+    const child = spawn(cli, routerArgs, {
       cwd: this.workspaceRoot,
       env: { ...process.env, VO_ROLE: routerRoleId, VO_TASK_ID: taskId },
       stdio: ["ignore", "pipe", "pipe"]
@@ -658,14 +723,14 @@ export class TaskOrchestrator {
       timer.unref();
     };
 
-    // Safety timeout (25s) so routing never hangs indefinitely
+    // Safety timeout so routing never hangs indefinitely
     const routeTimeout = setTimeout(() => {
       if (settled) return;
       if (!child.killed) child.kill("SIGTERM");
-      this.store.appendTaskLog(taskId, "stderr", "AI Router timeout (25s) -> fallback ke rule-based router.");
-      const fb = analyzeAndRoutePrompt(promptText, roles, effort);
+      this.store.appendTaskLog(taskId, "stderr", `AI Router timeout (${settings.routerTimeoutSec}s) -> fallback ke rule-based router.`);
+      const fb = analyzeAndRoutePrompt(promptText, roles, effectiveEffort);
       finalizeAndExecute({ routingReason: fb.routingReason, steps: fb.steps }, true);
-    }, 25000);
+    }, routerTimeoutMs);
     routeTimeout.unref();
 
     const processLine = (rawLine: string) => {
@@ -704,7 +769,7 @@ export class TaskOrchestrator {
     child.on("error", (err) => {
       clearTimeout(routeTimeout);
       this.store.appendTaskLog(taskId, "stderr", `AI Router CLI error (${err.message}) -> fallback ke rule-based router.`);
-      const fb = analyzeAndRoutePrompt(promptText, roles, effort);
+      const fb = analyzeAndRoutePrompt(promptText, roles, effectiveEffort);
       finalizeAndExecute({ routingReason: fb.routingReason, steps: fb.steps }, true);
     });
 
@@ -718,7 +783,7 @@ export class TaskOrchestrator {
         const transcript = readTranscriptFallback(routingTask.conversationId);
         if (transcript) aiText = transcript;
       }
-      const parsed = parseAiRoutingJson(aiText, roles, promptText, effort);
+      const parsed = parseAiRoutingJson(aiText, roles, promptText, effectiveEffort);
       if (parsed) {
         finalizeAndExecute(parsed, false);
       } else {
@@ -727,7 +792,7 @@ export class TaskOrchestrator {
           "info",
           "Output AI Router tidak berbentuk JSON valid -> fallback ke rule-based router."
         );
-        const fb = analyzeAndRoutePrompt(promptText, roles, effort);
+        const fb = analyzeAndRoutePrompt(promptText, roles, effectiveEffort);
         finalizeAndExecute({ routingReason: fb.routingReason, steps: fb.steps }, true);
       }
     });

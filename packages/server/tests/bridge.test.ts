@@ -339,6 +339,26 @@ test("v0.6: 0-token Smart Router and live task log attachment from hooks", async
 
     // 5. Malformed AI JSON returns null cleanly for deterministic fallback
     assert.equal(parseAiRoutingJson("not valid json", roles, "test", "low"), null);
+
+    // 6. Settings API persists defaultModel, routerModel, useAiRouter, and extraDirs
+    const putSet = await fetch(`http://127.0.0.1:${port}/api/v1/settings`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        defaultModel: "gemini-4-neon-medium",
+        routerModel: "gemini-3.8-flash-low",
+        useAiRouter: true,
+        extraDirs: ["/Users/macbookair/Project/simple-pos"]
+      })
+    });
+    assert.equal(putSet.status, 200);
+    const getSet = await fetch(`http://127.0.0.1:${port}/api/v1/settings`);
+    const setData = (await getSet.json()) as {
+      settings: { defaultModel: string; routerModel: string; extraDirs: string[] };
+    };
+    assert.equal(setData.settings.defaultModel, "gemini-4-neon-medium");
+    assert.equal(setData.settings.routerModel, "gemini-3.8-flash-low");
+    assert.deepEqual(setData.settings.extraDirs, ["/Users/macbookair/Project/simple-pos"]);
   } finally {
     await bridge.close();
     fs.rmSync(tmpData, { recursive: true, force: true });

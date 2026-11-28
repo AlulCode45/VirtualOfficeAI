@@ -306,6 +306,23 @@ export function createBridgeServer(options: BridgeServerOptions) {
         return sendJson(res, 200, { goal, steps, tokenCost: 0 });
       }
 
+      if (req.method === "GET" && pathname === "/api/v1/settings") {
+        return sendJson(res, 200, { settings: store.getSettings() });
+      }
+
+      if (req.method === "PUT" && pathname === "/api/v1/settings") {
+        const body = (await readJsonBody(req)) as Record<string, unknown>;
+        const saved = store.saveSettings(body);
+        broadcast({ type: "settings_updated", data: saved });
+        return sendJson(res, 200, { settings: saved });
+      }
+
+      if (req.method === "GET" && pathname === "/api/v1/models") {
+        const forceRefresh = new URL(req.url ?? "/", "http://127.0.0.1").searchParams.get("refresh") === "1";
+        const models = await orchestrator.listAvailableModels(forceRefresh);
+        return sendJson(res, 200, { models });
+      }
+
       if (req.method === "POST" && pathname === "/api/v1/dispatch/smart") {
         const body = (await readJsonBody(req)) as {
           prompt?: string;
@@ -315,9 +332,12 @@ export function createBridgeServer(options: BridgeServerOptions) {
         const prompt = (body.prompt ?? "").trim();
         if (!prompt) return sendJson(res, 422, { error: "Prompt tidak boleh kosong" });
 
-        // Default: use real AI Router (agy --effort low) with automatic deterministic fallback
-        if (body.useAiRouter !== false) {
-          const { routingTask, detectedPaths } = orchestrator.dispatchSmartWithAI(prompt, body.effort ?? "low");
+        const settings = store.getSettings();
+        const useAi = body.useAiRouter !== undefined ? body.useAiRouter : settings.useAiRouter;
+        const effectiveEffort = body.effort ?? settings.defaultEffort ?? "low";
+
+        if (useAi) {
+          const { routingTask, detectedPaths } = orchestrator.dispatchSmartWithAI(prompt, effectiveEffort);
           return sendJson(res, 202, {
             mode: "ai_routing",
             routingTaskId: routingTask.taskId,
@@ -326,7 +346,7 @@ export function createBridgeServer(options: BridgeServerOptions) {
           });
         }
 
-        const decision = analyzeAndRoutePrompt(prompt, store.getRoles(), body.effort ?? "low");
+        const decision = analyzeAndRoutePrompt(prompt, store.getRoles(), effectiveEffort);
         const dispatched = orchestrator.executeMissionSequential(decision.steps);
         return sendJson(res, 201, {
           mode: "rule_based",

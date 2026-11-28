@@ -3,9 +3,11 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
+  DEFAULT_OFFICE_SETTINGS,
   type AgentRuntimeState,
   type AgyHookPayload,
   type OfficeEvent,
+  type OfficeSettings,
   type OfficeSnapshot,
   type RoleProfile,
   type TaskRun,
@@ -23,6 +25,7 @@ export class OfficeStore {
   private readonly appRoot: string;
   private readonly dataDir: string;
   private roles: RoleProfile[] = [];
+  private settings: OfficeSettings = { ...DEFAULT_OFFICE_SETTINGS };
   private agents = new Map<string, AgentRuntimeState>();
   private recentEvents: OfficeEvent[] = [];
   private tasks = new Map<string, TaskRun>();
@@ -34,7 +37,79 @@ export class OfficeStore {
     this.appRoot = appRoot ?? DEFAULT_APP_ROOT;
     this.dataDir = dataDir ?? path.join(workspaceRoot, ".vo-data");
     fs.mkdirSync(this.dataDir, { recursive: true });
+    this.loadSettings();
     this.loadRoles();
+  }
+
+  public loadSettings(): OfficeSettings {
+    const file = path.join(this.dataDir, "settings.json");
+    if (fs.existsSync(file)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(file, "utf-8")) as Partial<OfficeSettings>;
+        this.settings = {
+          ...DEFAULT_OFFICE_SETTINGS,
+          ...parsed,
+          extraDirs: Array.isArray(parsed.extraDirs)
+            ? parsed.extraDirs.filter((d): d is string => typeof d === "string" && d.trim().length > 0)
+            : []
+        };
+        return this.settings;
+      } catch {
+        // Fallback to defaults if malformed
+      }
+    }
+    this.settings = { ...DEFAULT_OFFICE_SETTINGS };
+    return this.settings;
+  }
+
+  public getSettings(): OfficeSettings {
+    return { ...this.settings, extraDirs: [...this.settings.extraDirs] };
+  }
+
+  public saveSettings(patch: Partial<OfficeSettings>): OfficeSettings {
+    const validEfforts = new Set(["low", "medium", "high"]);
+    const validModes = new Set(["plan", "accept-edits", "auto"]);
+    const next: OfficeSettings = {
+      defaultModel:
+        typeof patch.defaultModel === "string" && patch.defaultModel.trim()
+          ? patch.defaultModel.trim()
+          : this.settings.defaultModel,
+      routerModel:
+        typeof patch.routerModel === "string" && patch.routerModel.trim()
+          ? patch.routerModel.trim()
+          : this.settings.routerModel,
+      defaultEffort:
+        typeof patch.defaultEffort === "string" && validEfforts.has(patch.defaultEffort)
+          ? patch.defaultEffort
+          : this.settings.defaultEffort,
+      routerEffort:
+        typeof patch.routerEffort === "string" && validEfforts.has(patch.routerEffort)
+          ? patch.routerEffort
+          : this.settings.routerEffort,
+      useAiRouter: typeof patch.useAiRouter === "boolean" ? patch.useAiRouter : this.settings.useAiRouter,
+      routerTimeoutSec:
+        typeof patch.routerTimeoutSec === "number" && Number.isFinite(patch.routerTimeoutSec)
+          ? Math.max(10, Math.min(180, Math.round(patch.routerTimeoutSec)))
+          : this.settings.routerTimeoutSec,
+      executionMode:
+        typeof patch.executionMode === "string" && validModes.has(patch.executionMode)
+          ? patch.executionMode
+          : this.settings.executionMode,
+      extraDirs: Array.isArray(patch.extraDirs)
+        ? Array.from(new Set(patch.extraDirs.map((d) => String(d).trim()).filter(Boolean)))
+        : this.settings.extraDirs,
+      cliBin:
+        typeof patch.cliBin === "string" && /^[a-zA-Z0-9._/-]+$/.test(patch.cliBin.trim())
+          ? patch.cliBin.trim()
+          : this.settings.cliBin
+    };
+    this.settings = next;
+    try {
+      fs.writeFileSync(path.join(this.dataDir, "settings.json"), JSON.stringify(next, null, 2) + "\n", "utf-8");
+    } catch {
+      // Non-fatal
+    }
+    return this.getSettings();
   }
 
   public loadRoles(): RoleProfile[] {
@@ -224,6 +299,7 @@ export class OfficeStore {
       agents: Array.from(this.agents.values()),
       recentEvents: this.recentEvents.slice(-100),
       tasks: Array.from(this.tasks.values()).slice(-50),
+      settings: this.getSettings(),
       serverTime: new Date().toISOString()
     };
   }
