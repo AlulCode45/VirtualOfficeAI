@@ -437,3 +437,56 @@ test("v0.6: 0-token Smart Router and live task log attachment from hooks", async
     fs.rmSync(tmpData, { recursive: true, force: true });
   }
 });
+
+test("v1.0: SQLite local persistence across restarts and Shared Context brief across roles", async () => {
+  const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), "vo-sqlite-"));
+  const bridge1 = createBridgeServer({ workspaceRoot: WORKSPACE_ROOT, dataDir: tmpData });
+
+  try {
+    assert.equal(bridge1.store.getStorageMode(), "sqlite");
+    assert.ok(fs.existsSync(path.join(tmpData, "office.db")));
+
+    // Persist a completed QA analysis task
+    bridge1.store.upsertTask({
+      taskId: "task-qa-persist-1",
+      groupId: "grp-qa-1",
+      groupTitle: "Audit Bug Kuratorku",
+      stepTitle: "QA Analysis",
+      clientRequestId: "req-qa-1",
+      roleId: "qa",
+      conversationId: "conv-qa-999",
+      prompt: "Analisa bug di Kuratorku",
+      model: "default",
+      effort: "high",
+      status: "completed",
+      pid: null,
+      startedAt: new Date().toISOString(),
+      finishedAt: new Date().toISOString(),
+      summary: "Ditemukan bug auth di CreditorClaimController.php",
+      outputLog: "### Temuan Bug\n1. CreditorClaimController.php tidak memvalidasi kepemilikan klaim.",
+      logs: [{ ts: new Date().toISOString(), kind: "info", text: "Selesai" }],
+      errorMessage: null,
+      totalTokens: 1200
+    });
+  } finally {
+    await bridge1.close();
+  }
+
+  // Simulate server restart pointing to the same dataDir
+  const bridge2 = createBridgeServer({ workspaceRoot: WORKSPACE_ROOT, dataDir: tmpData });
+  try {
+    const restored = bridge2.store.getTask("task-qa-persist-1");
+    assert.ok(restored, "Task should survive server restart via SQLite");
+    assert.equal(restored.groupTitle, "Audit Bug Kuratorku");
+    assert.equal(restored.conversationId, "conv-qa-999");
+
+    // Shared Context brief should include QA's findings for downstream Backend/Frontend chats
+    const ctx = bridge2.store.getSharedContextBrief();
+    assert.equal(ctx.count, 1);
+    assert.ok(ctx.text.includes("[QA]"));
+    assert.ok(ctx.text.includes("CreditorClaimController.php"));
+  } finally {
+    await bridge2.close();
+    fs.rmSync(tmpData, { recursive: true, force: true });
+  }
+});

@@ -15,6 +15,7 @@ import {
   mapAgyHookToOffice,
   redactValue
 } from "@vo/shared";
+import { TaskDatabase } from "./taskDb.js";
 
 const MAX_RECENT_EVENTS = 200;
 const __storeDir = path.dirname(fileURLToPath(import.meta.url));
@@ -24,6 +25,7 @@ export class OfficeStore {
   private readonly workspaceRoot: string;
   private readonly appRoot: string;
   private readonly dataDir: string;
+  private readonly taskDb: TaskDatabase;
   private roles: RoleProfile[] = [];
   private settings: OfficeSettings = { ...DEFAULT_OFFICE_SETTINGS };
   private agents = new Map<string, AgentRuntimeState>();
@@ -37,8 +39,19 @@ export class OfficeStore {
     this.appRoot = appRoot ?? DEFAULT_APP_ROOT;
     this.dataDir = dataDir ?? path.join(workspaceRoot, ".vo-data");
     fs.mkdirSync(this.dataDir, { recursive: true });
+    this.taskDb = new TaskDatabase(this.dataDir);
+    for (const savedTask of this.taskDb.loadRecentTasks(60)) {
+      this.tasks.set(savedTask.taskId, savedTask);
+      if (savedTask.conversationId) {
+        this.conversationToRole.set(savedTask.conversationId, savedTask.roleId);
+      }
+    }
     this.loadSettings();
     this.loadRoles();
+  }
+
+  public getStorageMode(): "sqlite" | "json" {
+    return this.taskDb.mode;
   }
 
   public loadSettings(): OfficeSettings {
@@ -382,6 +395,7 @@ export class OfficeStore {
     logs.push({ ts: new Date().toISOString(), kind, text: text.slice(0, 500) });
     task.logs = logs.slice(-80);
     this.tasks.set(taskId, task);
+    this.taskDb.upsertTask(task);
     return task;
   }
 
@@ -393,11 +407,49 @@ export class OfficeStore {
         removed++;
       }
     }
+    this.taskDb.deleteFinishedTasks();
     return removed;
   }
 
   public upsertTask(task: TaskRun): void {
     this.tasks.set(task.taskId, task);
+    this.taskDb.upsertTask(task);
+  }
+
+  /**
+   * Builds a compact Shared Team Memory brief from the latest completed/waiting tasks
+   * persisted in local SQLite so any role (or AI Router) in a follow-up chat understands
+   * previous findings without losing context across chats or server restarts.
+   */
+  public getSharedContextBrief(opts?: {
+    excludeTaskId?: string;
+    maxTasks?: number;
+    maxChars?: number;
+  }): { text: string; count: number } {
+    const maxTasks = opts?.maxTasks ?? 3;
+    const maxChars = opts?.maxChars ?? 2200;
+    const candidates = Array.from(this.tasks.values())
+      .filter((t) => {
+        if (opts?.excludeTaskId && t.taskId === opts.excludeTaskId) return false;
+        if (t.taskId.startsWith("route_")) return false;
+        if (t.status !== "completed" && t.status !== "waiting_input") return false;
+        return Boolean((t.outputLog && t.outputLog.trim()) || (t.summary && t.summary.trim()));
+      })
+      .sort((a, b) => Date.parse(b.finishedAt || b.startedAt) - Date.parse(a.finishedAt || a.startedAt))
+      .slice(0, maxTasks)
+      .reverse();
+
+    if (candidates.length === 0) return { text: "", count: 0 };
+
+    const perTaskBudget = Math.floor(maxChars / candidates.length);
+    const sections = candidates.map((t, idx) => {
+      const title = t.groupTitle || t.stepTitle || t.prompt.slice(0, 60);
+      const body = (t.outputLog?.trim() || t.summary?.trim() || "").slice(0, perTaskBudget);
+      return `${idx + 1}. [${t.roleId.toUpperCase()}] "${title}" (${(t.finishedAt || t.startedAt).slice(0, 16).replace("T", " ")}):\n${body}`;
+    });
+
+    const text = `[Shared Context Tim — Ringkasan ${candidates.length} Tugas Terakhir di Workspace Ini]\n${sections.join("\n\n")}`;
+    return { text: text.slice(0, maxChars + 200), count: candidates.length };
   }
 
   public resolveRoleId(payload: AgyHookPayload, explicitRoleId?: string): string {
@@ -660,5 +712,6 @@ export class OfficeStore {
       clearTimeout(timer);
     }
     this.doneTimers.clear();
+    this.taskDb.close();
   }
 }

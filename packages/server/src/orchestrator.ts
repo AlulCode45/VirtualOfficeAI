@@ -293,16 +293,28 @@ export class TaskOrchestrator {
     };
     this.store.upsertTask(task);
 
-    // Compact role context (token-efficient: loads from workspace or falls back to VirtualOfficeAI default skills)
+    // Compact role context + Shared Team Memory (only on new conversations; resumed --conversation already has full history)
     const wsSkillAbs = path.join(this.workspaceRoot, role.skillPath);
     const appSkillAbs = path.join(DEFAULT_APP_ROOT, role.skillPath);
     const skillAbs = fs.existsSync(wsSkillAbs) ? wsSkillAbs : appSkillAbs;
+    const sharedCtx = !task.conversationId
+      ? this.store.getSharedContextBrief({ excludeTaskId: taskId, maxTasks: 3, maxChars: 2200 })
+      : { text: "", count: 0 };
+    if (sharedCtx.count > 0) {
+      this.store.appendTaskLog(
+        taskId,
+        "info",
+        `🧠 Membawa Shared Context Tim dari ${sharedCtx.count} tugas sebelumnya (SQLite).`
+      );
+    }
+    const sharedBlock = sharedCtx.text ? `\n\n${sharedCtx.text}\n\nGunakan konteks tim di atas jika relevan dengan tugas berikut.` : "";
+
     let rolePrompt = `[role:${role.roleId}] `;
     if (fs.existsSync(skillAbs)) {
       const skillContent = fs.readFileSync(skillAbs, "utf-8").slice(0, 2000);
-      rolePrompt += `Ikuti SOP role ${role.name} berikut secara ringkas:\n${skillContent}\n\nTugas:\n${promptText}`;
+      rolePrompt += `Ikuti SOP role ${role.name} berikut secara ringkas:\n${skillContent}${sharedBlock}\n\nTugas:\n${promptText}`;
     } else {
-      rolePrompt += `Berperan sebagai ${role.name} (${role.title}). Tugas:\n${promptText}`;
+      rolePrompt += `Berperan sebagai ${role.name} (${role.title}).${sharedBlock}\n\nTugas:\n${promptText}`;
     }
 
     const args = ["-p", rolePrompt, "--output-format", "stream-json"];
@@ -812,10 +824,12 @@ export class TaskOrchestrator {
     this.onBroadcast({ type: "task_updated", data: routingTask });
 
     const roleCatalog = roles.map((r) => `- "${r.roleId}": ${r.name} (${r.title})`).join("\n");
+    const routerSharedCtx = this.store.getSharedContextBrief({ excludeTaskId: taskId, maxTasks: 3, maxChars: 1000 });
     const routerInstruction = [
       `Kamu adalah AI Router untuk Virtual Office AI. Analisis prompt user di bawah dan tentukan role mana yang paling tepat mengerjakannya.`,
       `Daftar role yang tersedia:`,
       roleCatalog,
+      ...(routerSharedCtx.text ? [``, routerSharedCtx.text] : []),
       ``,
       `Aturan penting:`,
       `1. Jika prompt berupa analisis, audit, review, riset, atau pertanyaan tentang proyek/kode, cukup assign 1 role yang paling relevan (JANGAN memaksa 4 role sekaligus).`,
