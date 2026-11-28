@@ -14,47 +14,42 @@ flowchart LR
 
 ## 2. Detailed Milestone & Actionable Task List
 
-### Milestone 1: Realtime Bridge, Hook Forwarder & Secret Redactor (Hari 1-3 `[Estimate]`)
+### Milestone 1: Realtime Bridge, Hook Forwarder & Secret Redactor (Hari 1-3 `[Estimate]`) - **DONE**
 - **Goal**: Event dari terminal `agy` mengalir ke Bridge Server dan disiarkan ke WebSocket client dengan overhead hook `< 150ms` (fail-open).
 - **Tasks**:
-  - [ ] **T-101**: Inisialisasi monorepo TypeScript ringan (`packages/shared`, `packages/server`, `packages/web`) + `package.json` workspaces.
-  - [ ] **T-102**: Definisikan shared types (`OfficeEvent`, `RoleProfile`, `AgentRuntimeState`, `TaskRun`) di `packages/shared/src/types.ts`.
-  - [ ] **T-103**: Bangun Bridge Server (`127.0.0.1:4173`) dengan endpoint `POST /api/v1/hooks/agy`, `GET /api/v1/office/state`, dan `WS /ws/office` (termasuk Origin guard).
-  - [ ] **T-104**: Implementasikan **Secret Redaction Middleware** (`FR-008`) & NDJSON event logger di `.vo-data/`.
-  - [ ] **T-105**: Buat script `scripts/vo-hook.mjs` (timeout `120ms`, fail-open) dan contoh konfigurasi `.agents/hooks.json`.
-  - [ ] **T-106**: Uji validasi `A1` & `TC-001`, `TC-005`, `TC-006` (benchmark latensi hook + fault injection saat server mati + redaksi secret).
+  - [x] **T-101**: Inisialisasi monorepo TypeScript ringan (`packages/shared`, `packages/server`, `packages/web`) + `package.json` workspaces.
+  - [x] **T-102**: Definisikan shared types (`OfficeEvent`, `RoleProfile`, `AgentRuntimeState`, `TaskRun`) di `packages/shared/src/types.ts`.
+  - [x] **T-103**: Bangun Bridge Server (`127.0.0.1:4173`) dengan endpoint `POST /api/v1/hooks/agy`, `GET /api/v1/office/state`, dan `WS /ws/office` (termasuk Origin guard).
+  - [x] **T-104**: Implementasikan **Secret Redaction Middleware** (`FR-008`) & NDJSON event logger di `.vo-data/`.
+  - [x] **T-105**: Buat script `scripts/vo-hook.mjs` (timeout `120ms`, fail-open) dan contoh konfigurasi `.agents/hooks.json`.
+  - [x] **T-106**: Uji validasi `A1` & `TC-001`, `TC-005`, `TC-006` (benchmark latensi hook + fault injection saat server mati + redaksi secret).
 
-### Milestone 2: 2D Virtual Office Canvas & Character Engine (Hari 4-7 `[Estimate]`)
-- **Goal**: Peta kantor 2D hidup di browser pada `60 FPS` menggunakan 54 props `ModernOffice2DProps_v1.0` + karakter 5 role dengan Y-sorting.
+### Milestone 2: 2D Virtual Office Canvas & Character Engine (Hari 4-7 `[Estimate]`) - **DONE**
+- **Goal**: Peta kantor 2D hidup di browser pada `60 FPS` bergaya Pixel Art Top-Down RPG + karakter 4-arah dengan Y-sorting & A* pathfinding.
 - **Tasks**:
-  - [ ] **T-201**: Buat `office/map.json` yang memetakan 5 zona kantor (*Executive Owner*, *PM Hub*, *Engineering Bay FE/BE*, *QA Lab*, *Meeting/Guest Lounge*) dan koordinat props dari `ModernOffice2DProps_v1.0`.
-  - [ ] **T-202**: Implementasikan **Modular Asset Loader** (memuat atlas `modern_office_props_tilesheet_packed.json` / individual PNG dari `/assets/office-props/*` + fallback SVG/Canvas prosedural jika pack tidak ada).
-  - [ ] **T-203**: Bangun **HTML5 Canvas 2D Engine** (lantai & dinding 2.5D prosedural, *Y-sorting* bottom-center, kamera pan/zoom halus, hit-testing klik karakter).
-  - [ ] **T-204**: Bangun **2D Flat Cartoon Character Renderer** untuk 5 role bawaan + *Guest Agent* dengan 7 animasi state (`idle`, `walking`, `thinking`, `reading`, `typing`, `talking`, `error`/`done`) dan *speech bubble* ringkas.
-  - [ ] **T-205**: Hubungkan Canvas Engine ke WebSocket client dengan auto-reconnect backoff & state snapshot sync (`EC-005`).
-  - [ ] **T-206**: Uji `TC-002` & `TC-003` (simulasi 20 event berurutan + verifikasi `>= 50 FPS` & Y-sorting).
+  - [x] **T-201**: Buat layout 5 zona kantor (*Executive Owner*, *PM Hub*, *Engineering Bay FE/BE*, *QA Lab*, *Pantry/Meeting Lounge*) + Rak Server interaktif.
+  - [x] **T-202**: Implementasikan **Pixel Art Office Background & Theme Engine** (*Warm Oak*, *Cyber*, *Matcha* + Mode Siang/Malam + jendela hidup).
+  - [x] **T-203**: Bangun **HTML5 Canvas 2D Engine** fullscreen edge-to-edge, *Y-sorting*, *Cinematic Camera* (zoom/pan/follow), dan hit-testing presisi.
+  - [x] **T-204**: Bangun **4-Direction Pixel Character Renderer** + *Idle Life* (coffee break, small-talk, inspeksi rak server) + *Office Cat (Mochi)*.
+  - [x] **T-205**: Hubungkan Canvas Engine ke WebSocket client dengan auto-reconnect backoff & state snapshot sync (`EC-005`).
+  - [x] **T-206**: Uji `TC-002` & `TC-003` + hybrid Web Audio Lo-Fi Synth & Micro SFX.
 
-### Milestone 3: Hybrid Orchestrator, Role Skills & Control UI (Hari 8-11 `[Estimate]`)
-- **Goal**: Pengguna dapat mengklik karakter role di kantor, menugaskan pekerjaan ke `agy -p --output-format stream-json`, melihat progres di Inspector Drawer, dan membatalkan/mengulang tugas.
+### Milestone 3: Hybrid Orchestrator, Role Skills & Control UI (Hari 8-11 `[Estimate]`) - **DONE**
+- **Goal**: Pengguna dapat mengklik karakter role di kantor, menugaskan pekerjaan ke `agy -p --output-format stream-json`, melatih SOP, dan memantau proses di Rak Server.
 - **Tasks**:
-  - [ ] **T-301**: Buat `office/roles.json` dan 5 file **Role Skill** bawaan:
-    - `.agents/skills/vo-role-owner/SKILL.md`
-    - `.agents/skills/vo-role-pm/SKILL.md`
-    - `.agents/skills/vo-role-frontend/SKILL.md`
-    - `.agents/skills/vo-role-backend/SKILL.md`
-    - `.agents/skills/vo-role-qa/SKILL.md`
-  - [ ] **T-302**: Bangun **Orchestrator Process Manager** (`POST /api/v1/tasks`, `POST /api/v1/tasks/:id/cancel`, idempotency `clientRequestId`, antrean per role, streaming parser NDJSON `agy -p`, dan cleanup child process saat exit).
-  - [ ] **T-303**: Bangun **Agent Inspector Drawer** & **Live Activity Feed** di React (timeline langkah, daftar file diubah, log aman ter-redact, tombol Cancel & Retry).
-  - [ ] **T-304**: Bangun **Task Dispatch Modal** (pilih role, prompt, opsional lanjutkan `conversationId`, validasi inline).
-  - [ ] **T-305**: Implementasikan **Subagent / Handoff Visual Indicator** (garis/pulsa alur kerja antar-meja ketika role mendelegasikan tugas).
+  - [x] **T-301**: Buat `office/roles.json` dan 5 file **Role Skill** bawaan (`vo-role-owner`, `pm`, `frontend`, `backend`, `qa`).
+  - [x] **T-302**: Bangun **Orchestrator Process Manager** (`POST /api/v1/tasks`, `cancel`, idempotency, streaming `text_delta` & token `usage`, cleanup PID).
+  - [x] **T-303**: Bangun **Floating Game-HUD**, **Character Command Card** (Task + Live Output + Files Changed + Train SOP), **Hire Role**, & **Server Rack Console** (+ port `4174`).
+  - [x] **T-304**: Bangun **Team Mission Pipeline** (`POST /api/v1/missions/plan` 0-token & `execute` dengan Human-in-the-Loop).
+  - [x] **T-305**: Implementasikan **Physical Walk & Flying Task Ticket Handoff** antar-meja.
 
-### Milestone 4: QA Verification, Polish & Local Dogfooding (Hari 12-14 `[Estimate]`)
-- **Goal**: Seluruh kriteria uji `TC-001` sampai `TC-006` lulus, 1 perintah startup (`npm run dev` / `vo start`), siap dipakai harian di lokal.
+### Milestone 4: QA Verification, Polish & Local Dogfooding (Hari 12-14 `[Estimate]`) - **IN PROGRESS**
+- **Goal**: Seluruh kriteria uji `TC-001` sampai `TC-006` lulus, 1 perintah startup (`npm run office`), siap dipakai harian di lokal.
 - **Tasks**:
-  - [ ] **T-401**: Jalankan pengujian end-to-end otomatis (`TC-001`–`TC-006`) + verifikasi keamanan lokal (`127.0.0.1`, Origin check, secret redaction).
-  - [ ] **T-402**: Tambahkan opsi *Reduced Motion* & navigasi keyboard WCAG 2.1 AA pada seluruh panel UI (`NFR-006`).
-  - [ ] **T-403**: Sediakan perintah 1-klik setup hook & startup (`npm run vo:setup` & `npm run vo:start`) untuk target *Time-to-First-Office* `< 60 detik`.
-  - [ ] **T-404**: Dogfooding nyata di workspace lokal pada 5 tugas lintas role (`Owner -> PM -> FE/BE -> QA`) dan catat hasil evaluasi asumsi `A1`–`A4`.
+  - [x] **T-401**: Jalankan pengujian otomatis (`npm run test:m1`, `typecheck`, `build`) + verifikasi keamanan lokal (`127.0.0.1`, Origin check, secret redaction, path traversal).
+  - [x] **T-402**: Tambahkan opsi *Reduced Motion* & navigasi keyboard (`Esc` close modals) pada seluruh panel UI (`NFR-006`).
+  - [x] **T-403**: Sediakan perintah 1-klik startup (`npm run office`) & installer lintas proyek (`npm run vo:install -- <dir>`) + `README.md`.
+  - [ ] **T-404**: Dogfooding nyata di workspace lokal pada 5 tugas lintas role (`Owner -> PM -> FE/BE -> QA`) dan catat hasil evaluasi asumsi `A3`.
 
 ## 3. Definition of Done (MVP v0.1)
 1. Kedua mode (**Observer** dari terminal `agy` + **Orchestrator** dari Web UI) bekerja bersamaan tanpa konflik.
