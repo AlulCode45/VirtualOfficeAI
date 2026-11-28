@@ -1,53 +1,59 @@
+<p align="center">
+  <img src="assets/virtual-office-logo.svg" alt="Virtual Office AI Logo" width="520" />
+</p>
+
 # Virtual Office AI
 
-Realtime 2D **Pixel Art Virtual Office** & **Role-Based Multi-Agent Orchestrator** (*local-first*) untuk **Antigravity CLI (`agy`)**.
+**English** | [Bahasa Indonesia](README.id.md) | [简体中文](README.zh.md)
 
-Pantau pekerjaan agent AI (`Owner`, `Project Manager`, `Frontend`, `Backend`, `QA`, plus custom role yang kamu rekrut sendiri) secara langsung di ruang kantor 2D fullscreen yang hidup — dengan **0 token tambahan** pada Observer Mode.
+A **local-first, realtime 2D Pixel Art Virtual Office & Multi-Agent Role Orchestrator** for **Antigravity CLI (`agy`)** — with built-in Multi-CLI adapters for **Claude Code**, **Codex**, and **Gemini CLI**.
 
-> **Panduan Lengkap Pengguna**: Baca [**`docs/USER_GUIDE.md`**](docs/USER_GUIDE.md) untuk tutorial langkah demi langkah, daftar kontrol HUD, cara melatih SOP, Team Mission, Session Replay, custom MP3, dan troubleshooting.
+Watch your AI team (**Owner**, **Project Manager**, **Frontend**, **Backend**, **QA**, plus any custom roles you hire) work, walk between desks, hand off task tickets, and stream formatted outputs inside a full-bleed interactive pixel office — with **0 extra LLM tokens** in Observer Mode.
+
+> **Interactive In-App Guide**: Click **`? Guide`** in the top-right HUD of the office, or read [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 
 ---
 
-## Fitur Utama (v0.4)
+## Key Features (v0.4)
 
-- **Session Replay (`FR-011`)**: Tab **SESSION REPLAY** di dalam konsol Rak Server untuk memilih tanggal log `.vo-data/events-*.ndjson`, menelusuri *timeline scrubber*, dan memutar ulang aktivitas tim langsung di kantor 2D (`1x / 2x / 4x`, 0 token).
-- **Multi-CLI Adapter (`FR-012`)**: Mendukung `agy`, **Claude Code**, **Codex**, dan **Gemini CLI** lewat endpoint universal `POST /api/v1/hooks/:cli` serta opsi `npm run vo:install -- /path/proyek --cli claude|all`.
 - **Fullscreen Living Pixel Office (`100vw x 100vh`)**:
-  - Peta kantor 2D *top-down RPG* dengan 5 zona (*Executive Owner*, *PM Hub*, *Pantry & Coffee*, *Engineering Bay*, *QA Lab*).
-  - **3 Tema Interior**: *Warm Oak (Cozy)*, *Cyber (Neon)*, dan *Matcha (Pastel)* + toggle **Siang / Malam** (awan bergerak & sinar matahari siang; bintang & animasi hujan di kaca jendela malam).
-  - **Cinematic Camera**: Scroll untuk zoom, drag untuk pan, dan tombol **Follow Cam** untuk mengikuti karakter yang sedang berjalan.
-  - **Kantor Hidup (0 Token)**: Karakter 4-arah dengan *A\* pathfinding*, handoff fisik + tiket tugas terbang, *monitor glow* sesuai aktivitas, *idle coffee break*, obrolan santai (*small-talk*), jam dinding realtime, *live Kanban whiteboard*, *TV activity pulse*, dan kucing kantor (**Mochi**) yang bisa di-pet.
+  - Edge-to-edge top-down RPG office with 5 department zones (*Executive Owner*, *PM Hub*, *Pantry & Coffee*, *Engineering Bay*, *QA Lab*).
+  - **3 Interior Themes**: *Warm Oak (Cozy)*, *Cyber (Neon)*, and *Matcha (Pastel)* + **Day / Night Mode** (drifting clouds & sunbeams by day; twinkling stars, window rain, & monitor glow by night).
+  - **Cinematic Camera**: Scroll to zoom, drag to pan, and **`FOLLOW CAM`** to smoothly track any walking agent.
+  - **Zero-Token Office Life**: 4-direction pixel characters with *A\* pathfinding*, physical handoff walks with flying `TASK` tickets, *idle coffee breaks*, role-aware pantry/meeting small-talk, realtime wall clock, live Kanban whiteboard, TV activity pulse, and an interactive office cat (**Mochi**).
 - **Interactive Pixel Server Rack & Dedicated Monitor**:
-  - Klik **Rak Server** langsung di dalam kantor 2D (atau buka `http://127.0.0.1:4174/`) untuk memantau task berjalan, durasi live, PID proses, **Token Usage**, *live output stream*, *files touched*, dan tombol **Cancel** instan.
-- **Hybrid `agy` Integration (Hemat Token)**:
-  - **Observer Mode (0 Token)**: `.agents/hooks.json` -> `scripts/vo-hook.mjs` (timeout keras `120ms`, *fail-open*, zero prompt injection) -> Bridge Server (`127.0.0.1:4173`) -> WebSocket `/ws/office`.
-  - **Orchestrator Mode**: Dispatch tugas ke role tertentu via `agy -p --output-format stream-json --effort <low|medium|high>` dengan SOP padat (`<= 500 token`) di `.agents/skills/vo-role-*/SKILL.md`.
-  - **Role Trainer & Hire Role**: Edit SOP `SKILL.md` dan rekrut role baru langsung dari Floating UI.
-  - **Team Mission Pipeline (Human-in-the-Loop)**: 1 tujuan besar -> draft pembagian tim (0 token) -> kamu review & *Approve* -> distribusi ke tim.
+  - Click the physical **Server Rack** inside the office (or open `http://127.0.0.1:4174/`) to inspect running tasks, live duration, PID, **Token Usage**, *files touched*, rich Markdown output (`Copy` / `Expand ↗`), and instant **Cancel**.
+- **Session Replay (`FR-011`, 0 Token)**:
+  - Open the **`SESSION REPLAY`** tab in the Server Rack to scrub through `.vo-data/events-*.ndjson` logs or replay past work sessions directly inside the 2D office at `1x / 2x / 4x`.
+- **Token-Efficient Hybrid Orchestration**:
+  - **Observer Mode (0 Token)**: `.agents/hooks.json` -> `scripts/vo-hook.mjs` (`120ms` hard timeout, *fail-open*, zero prompt injection) -> Bridge Server (`127.0.0.1:4173`) -> WebSocket `/ws/office`.
+  - **Orchestrator Mode**: Dispatch role-scoped tasks via `agy -p --output-format stream-json --effort <low|medium|high>` backed by compact SOP skills (`.agents/skills/vo-role-*/SKILL.md`).
+  - **Role Trainer & Hire UI**: Edit any role's `SKILL.md` or hire new roles (`DevOps`, `Designer`, `Security`, etc.) right from the floating HUD.
+  - **Team Mission Pipeline (Human-in-the-Loop)**: Turn 1 goal into a 0-token multi-role draft plan -> review/edit -> **Approve & Dispatch**.
 - **Hybrid Cozy Audio**:
-  - Built-in **Web Audio Lo-Fi Synth** (adaptif Siang/Malam + rintik hujan lembut malam hari), **Micro SFX** halus (handoff/done/error), dan pemutar **Custom MP3 Lokal** (taruh file `.mp3` di `assets/audio/`).
-- **Keamanan Lokal**:
-  - Bind eksklusif `127.0.0.1`, validasi Origin WebSocket (anti-CSWSH), dan **Secret Redaction** otomatis (`API_KEY`, `Bearer`, `sk-*`, `ghp_*`, `.env` -> `[REDACTED]`).
+  - Built-in **Web Audio Lo-Fi Synth** (adaptive Day/Night chords + soft night rain), toggleable **Micro SFX**, and local **Custom MP3 Player** (`assets/audio/`).
+- **Local-First Security**:
+  - Strict `127.0.0.1` binding, WebSocket Origin validation (anti-CSWSH), path-traversal guards, and automatic **Secret Redaction** (`API_KEY`, `Bearer`, `sk-*`, `ghp_*`, `.env` -> `[REDACTED]`).
 
 ---
 
-## Prasyarat
+## Prerequisites
 
-- **Node.js** `v20+` (diuji pada `v24.16.0`)
-- **Antigravity CLI (`agy`)** `v1.5.18+` di `PATH`
+- **Node.js** `v20+` (verified on `v24.16.0`)
+- **Antigravity CLI (`agy`)** `v1.5.18+` in `PATH`
 
 ---
 
-## Quick Start (1 Perintah)
+## Quick Start (1 Command)
 
 ```bash
 npm install
 npm run office
 ```
 
-Perintah `npm run office` menjalankan seluruh layanan lokal sekaligus (`Ctrl+C` untuk menghentikan semuanya dengan bersih):
+Starts all local services together (press `Ctrl+C` once to stop everything cleanly):
 
-| Layanan | URL |
+| Service | Local URL |
 |---|---|
 | **Virtual Office 2D HQ** | `http://127.0.0.1:5173/` |
 | **Live Task Monitor Server** | `http://127.0.0.1:4174/` |
@@ -55,50 +61,61 @@ Perintah `npm run office` menjalankan seluruh layanan lokal sekaligus (`Ctrl+C` 
 
 ---
 
-## Pasang di Proyek Lain (Cross-Project Installer)
+## Install into Other Projects (Multi-CLI)
 
-Ingin memantau aktivitas `agy` di repositori proyekmu yang lain? Jalankan:
+Monitor `agy` or Claude Code sessions in any other repository on your machine:
 
 ```bash
-npm run vo:install -- /path/ke/proyek-lain
+# Antigravity CLI (agy)
+npm run vo:install -- /path/to/your-project
+
+# Antigravity CLI + Claude Code
+npm run vo:install -- /path/to/your-project --cli all
 ```
 
-Installer akan secara aman menggabungkan hook `virtual-office-observer` ke `<proyek-lain>/.agents/hooks.json` (tanpa menimpa hook lain) dan menyalin skill `vo-role-*`. Setelah itu cukup jalankan `npm run office` di sini dan gunakan `agy` seperti biasa di proyek target.
+Universal hook ingestion endpoint for custom CLIs (`agy`, `claude`, `codex`, `gemini`, `generic`):
+```text
+POST http://127.0.0.1:4173/api/v1/hooks/:cli
+```
 
 ---
 
-## Struktur Direktori
+## Directory Structure
 
 ```text
 VirtualOfficeAI/
+├── assets/
+│   └── virtual-office-logo.svg  # Project emblem & banner logo
+├── docs/
+│   └── USER_GUIDE.md            # Detailed Indonesian user guide
 ├── packages/
-│   ├── shared/          # Tipe bersama, Secret Redactor, & 0-token Hook Mapper
-│   ├── server/          # Bridge Server (4173), Orchestrator, & Task Monitor (4174)
-│   └── web/             # Fullscreen Pixel Art Canvas 2D, Floating HUD, & Lo-Fi Audio
+│   ├── shared/                  # Shared types, Secret Redactor, 0-token Mapper, & CLI Adapters
+│   ├── server/                  # Bridge Server (4173), Orchestrator, Replay API, & Monitor (4174)
+│   └── web/                     # Fullscreen Pixel Canvas 2D, Floating HUD, Reader, & Lo-Fi Audio
 ├── office/
-│   ├── roles.json       # Konfigurasi 5 role default + role hasil Hire
-│   └── map.json         # Metadata peta kantor
+│   ├── roles.json               # 5 default roles + custom hired roles
+│   └── map.json                 # Office zone & layout metadata
 ├── scripts/
-│   ├── vo-hook.mjs      # Hook forwarder fail-open (timeout 120ms, 0 token)
-│   ├── start-office.mjs # 1-command launcher (npm run office)
-│   └── vo-install.mjs   # Installer lintas proyek (npm run vo:install)
+│   ├── vo-hook.mjs              # Fail-open hook forwarder (120ms timeout, 0 token)
+│   ├── start-office.mjs         # 1-command launcher (npm run office)
+│   └── vo-install.mjs           # Cross-project installer (npm run vo:install)
 └── .agents/
-    ├── hooks.json       # Lifecycle hooks agy
-    └── skills/vo-role-* # SOP role (owner, pm, frontend, backend, qa)
+    ├── hooks.json               # Antigravity lifecycle observer hooks
+    └── skills/vo-role-*         # Role SOPs (owner, pm, frontend, backend, qa)
 ```
 
 ---
 
-## Pengembangan & Pengujian
+## Development & Tests
 
 ```bash
-npm run typecheck   # TypeScript check (shared, server, web)
-npm run build       # Build produksi seluruh workspace
-npm run test:m1     # Integration & security tests (hook fail-open, redaction, CSWSH, roles)
+npm run typecheck   # TypeScript check across shared, server, and web
+npm run build       # Production build for all workspaces
+npm run test:m1     # Integration & security tests (hooks, redaction, CSWSH, roles, replay, multi-CLI)
 ```
 
 ---
 
-## Lisensi & Privasi Aset
+## Privacy & Asset Licensing
 
-- File audio lokal (`assets/audio/*.mp3|wav|ogg`), data runtime lokal (`.vo-data/`), serta paket aset komersial pihak ketiga (`assets/ModernOffice2DProps_v1.0/`) sudah dikecualikan di `.gitignore` agar tidak ikut terdistribusi secara ilegal.
+- Local audio files (`assets/audio/*.mp3|wav|ogg`), runtime logs (`.vo-data/`), and third-party commercial asset packs (`assets/ModernOffice2DProps_v1.0/`) are excluded via `.gitignore`.

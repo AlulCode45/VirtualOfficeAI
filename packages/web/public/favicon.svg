@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" shape-rendering="crispEdges">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#14B8A6"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded App Tile -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)" stroke="#334155" stroke-width="2"/>
+  <!-- Top Window Bar -->
+  <rect x="10" y="10" width="44" height="10" rx="2" fill="#334155"/>
+  <rect x="14" y="13" width="14" height="4" fill="#7DD3FC"/>
+  <rect x="36" y="13" width="14" height="4" fill="#FDE047"/>
+  <!-- Pixel Desk -->
+  <rect x="12" y="42" width="40" height="10" fill="#B47B48"/>
+  <rect x="12" y="50" width="40" height="3" fill="#78350F"/>
+  <!-- Pixel Monitor Glowing -->
+  <rect x="22" y="28" width="20" height="14" fill="#0F172A"/>
+  <rect x="24" y="30" width="16" height="10" fill="url(#accent)"/>
+  <rect x="26" y="32" width="8" height="2" fill="#FFFFFF"/>
+  <rect x="26" y="36" width="11" height="2" fill="#E0F2FE"/>
+  <rect x="29" y="42" width="6" height="3" fill="#475569"/>
+  <!-- Mini Pixel Agent Head peeking behind monitor -->
+  <rect x="13" y="27" width="8" height="8" fill="#F5CBA7"/>
+  <rect x="13" y="25" width="8" height="3" fill="#1C1917"/>
+  <rect x="15" y="30" width="1.5" height="1.5" fill="#0F172A"/>
+  <rect x="18" y="30" width="1.5" height="1.5" fill="#0F172A"/>
+  <rect x="13" y="35" width="8" height="7" fill="#0F766E"/>
+  <!-- Mini Server Rack LEDs on right -->
+  <rect x="44" y="25" width="8" height="17" fill="#0F172A"/>
+  <rect x="46" y="28" width="2" height="2" fill="#22C55E"/>
+  <rect x="49" y="28" width="2" height="2" fill="#38BDF8"/>
+  <rect x="46" y="33" width="2" height="2" fill="#22C55E"/>
+  <rect x="49" y="33" width="2" height="2" fill="#F59E0B"/>
+  <rect x="46" y="38" width="2" height="2" fill="#38BDF8"/>
+</svg>

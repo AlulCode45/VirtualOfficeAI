@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 132" width="520" height="132">
+  <defs>
+    <linearGradient id="cardBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <linearGradient id="tealGlow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#14B8A6"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer Banner Card -->
+  <rect x="4" y="4" width="512" height="124" rx="22" fill="url(#cardBg)" stroke="#334155" stroke-width="2"/>
+
+  <!-- Left App Icon Emblem (Pixel Office) -->
+  <g transform="translate(24, 22)" shape-rendering="crispEdges">
+    <rect x="0" y="0" width="88" height="88" rx="18" fill="#162033" stroke="#14B8A6" stroke-width="2"/>
+    <!-- Window -->
+    <rect x="12" y="12" width="64" height="14" fill="#334155"/>
+    <rect x="16" y="16" width="22" height="6" fill="#7DD3FC"/>
+    <rect x="50" y="16" width="22" height="6" fill="#FDE047"/>
+    <!-- Desk -->
+    <rect x="14" y="58" width="60" height="14" fill="#C8955E"/>
+    <rect x="14" y="69" width="60" height="4" fill="#78350F"/>
+    <!-- Monitor -->
+    <rect x="29" y="38" width="28" height="20" fill="#0F172A"/>
+    <rect x="32" y="41" width="22" height="14" fill="url(#tealGlow)"/>
+    <rect x="35" y="44" width="12" height="3" fill="#FFFFFF"/>
+    <rect x="35" y="49" width="16" height="3" fill="#E0F2FE"/>
+    <rect x="39" y="58" width="8" height="4" fill="#475569"/>
+    <!-- Pixel Dev Avatar -->
+    <rect x="14" y="37" width="12" height="12" fill="#F5CBA7"/>
+    <rect x="14" y="34" width="12" height="4" fill="#1C1917"/>
+    <rect x="17" y="42" width="2" height="2" fill="#0F172A"/>
+    <rect x="21" y="42" width="2" height="2" fill="#0F172A"/>
+    <rect x="14" y="49" width="12" height="9" fill="#0F766E"/>
+    <!-- Mini Server Rack -->
+    <rect x="61" y="34" width="12" height="24" fill="#0F172A"/>
+    <rect x="64" y="38" width="3" height="3" fill="#22C55E"/>
+    <rect x="68" y="38" width="3" height="3" fill="#38BDF8"/>
+    <rect x="64" y="45" width="3" height="3" fill="#22C55E"/>
+    <rect x="68" y="45" width="3" height="3" fill="#F59E0B"/>
+    <rect x="64" y="52" width="3" height="3" fill="#38BDF8"/>
+  </g>
+
+  <!-- Title & Tagline -->
+  <text x="134" y="58" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="31" font-weight="800" fill="#F8FAFC" letter-spacing="-0.5">
+    Virtual Office <tspan fill="url(#tealGlow)">AI</tspan>
+  </text>
+  <text x="136" y="84" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="14" font-weight="500" fill="#94A3B8">
+    Realtime 2D Pixel HQ &amp; Multi-Agent Orchestrator for CLI Agents
+  </text>
+
+  <!-- Mini Badges -->
+  <g transform="translate(136, 95)">
+    <rect x="0" y="0" width="108" height="20" rx="10" fill="#134E4A" stroke="#14B8A6" stroke-width="1"/>
+    <text x="54" y="13.5" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="10" font-weight="700" fill="#5EEAD4">0-TOKEN OBSERVER</text>
+
+    <rect x="116" y="0" width="96" height="20" rx="10" fill="#1E293B" stroke="#38BDF8" stroke-width="1"/>
+    <text x="164" y="13.5" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="10" font-weight="700" fill="#7DD3FC">LOCAL-FIRST</text>
+
+    <rect x="220" y="0" width="84" height="20" rx="10" fill="#1E293B" stroke="#A855F7" stroke-width="1"/>
+    <text x="262" y="13.5" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="10" font-weight="700" fill="#D8B4FE">MULTI-CLI</text>
+  </g>
+</svg>
