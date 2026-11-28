@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
 import {
   type AgentRuntimeState,
   type AgyHookPayload,
@@ -14,9 +15,12 @@ import {
 } from "@vo/shared";
 
 const MAX_RECENT_EVENTS = 200;
+const __storeDir = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_APP_ROOT = path.resolve(__storeDir, "..", "..", "..");
 
 export class OfficeStore {
   private readonly workspaceRoot: string;
+  private readonly appRoot: string;
   private readonly dataDir: string;
   private roles: RoleProfile[] = [];
   private agents = new Map<string, AgentRuntimeState>();
@@ -25,15 +29,18 @@ export class OfficeStore {
   private conversationToRole = new Map<string, string>();
   private doneTimers = new Map<string, NodeJS.Timeout>();
 
-  constructor(workspaceRoot: string, dataDir?: string) {
+  constructor(workspaceRoot: string, dataDir?: string, appRoot?: string) {
     this.workspaceRoot = workspaceRoot;
+    this.appRoot = appRoot ?? DEFAULT_APP_ROOT;
     this.dataDir = dataDir ?? path.join(workspaceRoot, ".vo-data");
     fs.mkdirSync(this.dataDir, { recursive: true });
     this.loadRoles();
   }
 
   public loadRoles(): RoleProfile[] {
-    const rolesPath = path.join(this.workspaceRoot, "office", "roles.json");
+    const wsRoles = path.join(this.workspaceRoot, "office", "roles.json");
+    const appRoles = path.join(this.appRoot, "office", "roles.json");
+    const rolesPath = fs.existsSync(wsRoles) ? wsRoles : appRoles;
     if (fs.existsSync(rolesPath)) {
       const raw = JSON.parse(fs.readFileSync(rolesPath, "utf-8")) as { roles?: RoleProfile[] };
       this.roles = Array.isArray(raw.roles) ? raw.roles : [];
@@ -86,9 +93,13 @@ export class OfficeStore {
   public getRoleSkillMarkdown(roleId: string): string {
     const role = this.getRole(roleId);
     if (!role) throw new Error(`ROLE_NOT_FOUND:${roleId}`);
-    const abs = path.resolve(this.workspaceRoot, role.skillPath);
-    if (fs.existsSync(abs)) {
-      return fs.readFileSync(abs, "utf-8");
+    const wsAbs = path.resolve(this.workspaceRoot, role.skillPath);
+    if (fs.existsSync(wsAbs)) {
+      return fs.readFileSync(wsAbs, "utf-8");
+    }
+    const appAbs = path.resolve(this.appRoot, role.skillPath);
+    if (fs.existsSync(appAbs)) {
+      return fs.readFileSync(appAbs, "utf-8");
     }
     return `---\nname: vo-role-${role.roleId}\ndescription: ${role.title}\n---\n# Role: ${role.name}\n- Fokus: ${role.title}\n`;
   }

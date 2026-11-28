@@ -2,8 +2,12 @@ import { spawn, type ChildProcess } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { redactString, type EffortLevel, type TaskRun } from "@vo/shared";
+import { fileURLToPath } from "node:url";
+import { redactString, type EffortLevel, type MissionStep, type TaskRun } from "@vo/shared";
 import type { OfficeStore } from "./store.js";
+
+const __orchDir = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_APP_ROOT = path.resolve(__orchDir, "..", "..", "..");
 
 export interface DispatchTaskInput {
   clientRequestId?: string;
@@ -12,6 +16,7 @@ export interface DispatchTaskInput {
   conversationId?: string;
   model?: string;
   effort?: EffortLevel;
+  onComplete?: (task: TaskRun) => void;
 }
 
 export class TaskOrchestrator {
@@ -67,8 +72,10 @@ export class TaskOrchestrator {
     };
     this.store.upsertTask(task);
 
-    // Compact role context (token-efficient: loads only 1 role SKILL.md if present)
-    const skillAbs = path.join(this.workspaceRoot, role.skillPath);
+    // Compact role context (token-efficient: loads from workspace or falls back to VirtualOfficeAI default skills)
+    const wsSkillAbs = path.join(this.workspaceRoot, role.skillPath);
+    const appSkillAbs = path.join(DEFAULT_APP_ROOT, role.skillPath);
+    const skillAbs = fs.existsSync(wsSkillAbs) ? wsSkillAbs : appSkillAbs;
     let rolePrompt = `[role:${role.roleId}] `;
     if (fs.existsSync(skillAbs)) {
       const skillContent = fs.readFileSync(skillAbs, "utf-8").slice(0, 2000);
@@ -223,6 +230,7 @@ export class TaskOrchestrator {
       );
       this.onBroadcast({ type: "event", data: evt.event, agent: evt.agent });
       this.onBroadcast({ type: "task_updated", data: task });
+      input.onComplete?.(task);
     });
 
     child.on("close", (code) => {
@@ -259,9 +267,60 @@ export class TaskOrchestrator {
         this.onBroadcast({ type: "event", data: evt.event, agent: evt.agent });
       }
       this.onBroadcast({ type: "task_updated", data: task });
+      input.onComplete?.(task);
     });
 
     return { task, deduplicated: false };
+  }
+
+  /**
+   * Executes a multi-role Team Mission sequentially (with 1.5s spacing) so agy local server
+   * never hits concurrent conversation startup race conditions, and each role receives a short
+   * context summary from the previous step.
+   */
+  public executeMissionSequential(steps: MissionStep[]): TaskRun[] {
+    const validSteps = steps.filter((s) => this.store.getRole(s.roleId) && s.prompt?.trim());
+    if (validSteps.length === 0) return [];
+
+    const firstTasks: TaskRun[] = [];
+    const runAt = (idx: number, prevSummary: string) => {
+      if (idx >= validSteps.length) return;
+      const st = validSteps[idx];
+      const prevRole = idx > 0 ? validSteps[idx - 1].roleId : "pm";
+
+      if (st.roleId !== prevRole && this.store.getRole(prevRole)) {
+        const handoff = this.store.ingestAgyHook(
+          {
+            hookEventName: "PreToolUse",
+            lastUserInput: `[role:${prevRole}]`,
+            toolCall: { name: "send_message", args: { Role: st.roleId, Message: st.title } }
+          },
+          "orchestrator",
+          { roleId: prevRole }
+        );
+        this.onBroadcast({ type: "event", data: handoff.event, agent: handoff.agent });
+      }
+
+      const contextPrefix = prevSummary
+        ? `Ringkasan langkah sebelumnya (${prevRole}):\n${prevSummary.slice(0, 600)}\n\n`
+        : "";
+
+      const { task } = this.dispatchTask({
+        roleId: st.roleId,
+        prompt: `${contextPrefix}${st.prompt}`,
+        effort: st.effort,
+        onComplete: (doneTask) => {
+          if (doneTask.status === "cancelled") return;
+          const nextSummary = doneTask.summary || doneTask.outputLog?.slice(0, 600) || "";
+          const t = setTimeout(() => runAt(idx + 1, nextSummary), 1500);
+          t.unref();
+        }
+      });
+      if (idx === 0) firstTasks.push(task);
+    };
+
+    runAt(0, "");
+    return firstTasks;
   }
 
   public cancelTask(taskId: string): TaskRun | null {

@@ -305,31 +305,8 @@ export function createBridgeServer(options: BridgeServerOptions) {
         if (steps.length === 0) {
           return sendJson(res, 422, { error: "Minimal 1 langkah misi harus dipilih" });
         }
-        const dispatched = [];
-        for (let i = 0; i < steps.length; i++) {
-          const st = steps[i];
-          if (!store.getRole(st.roleId) || !st.prompt?.trim()) continue;
-          // Emit physical handoff visual from PM -> target role (0 token)
-          if (st.roleId !== "pm" && store.getRole("pm")) {
-            const handoff = store.ingestAgyHook(
-              {
-                hookEventName: "PreToolUse",
-                lastUserInput: "[role:pm]",
-                toolCall: { name: "send_message", args: { Role: st.roleId, Message: st.title } }
-              },
-              "orchestrator",
-              { roleId: "pm" }
-            );
-            broadcast({ type: "event", data: handoff.event, agent: handoff.agent });
-          }
-          const { task } = orchestrator.dispatchTask({
-            roleId: st.roleId,
-            prompt: st.prompt,
-            effort: st.effort
-          });
-          dispatched.push(task);
-        }
-        return sendJson(res, 201, { dispatched });
+        const dispatched = orchestrator.executeMissionSequential(steps);
+        return sendJson(res, 201, { dispatched, mode: "sequential", totalSteps: steps.length });
       }
 
       if (req.method === "GET" && pathname === "/api/v1/tasks") {
