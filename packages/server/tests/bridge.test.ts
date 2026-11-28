@@ -403,6 +403,21 @@ test("v0.6: 0-token Smart Router and live task log attachment from hooks", async
       body: JSON.stringify({ reply: "Ya" })
     });
     assert.equal(badTaskReply.status, 404);
+
+    // 10. Custom role lifecycle: Hire -> Delete succeeds; deleting core role is blocked (400)
+    const delCore = await fetch(`http://127.0.0.1:${port}/api/v1/roles/pm`, { method: "DELETE" });
+    assert.equal(delCore.status, 400);
+
+    const hireRes = await fetch(`http://127.0.0.1:${port}/api/v1/roles`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ roleId: "temp-devops", name: "Temp DevOps", title: "CI/CD" })
+    });
+    assert.equal(hireRes.status, 201);
+
+    const delCustom = await fetch(`http://127.0.0.1:${port}/api/v1/roles/temp-devops`, { method: "DELETE" });
+    assert.equal(delCustom.status, 200);
+    assert.equal(bridge.store.getRole("temp-devops"), undefined);
   } finally {
     await bridge.close();
     fs.rmSync(tmpData, { recursive: true, force: true });

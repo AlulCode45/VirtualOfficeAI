@@ -14,6 +14,7 @@ interface SettingsModalProps {
   onClose: () => void;
   onSaved: (next: OfficeSettings) => void;
   onRoleUpdated: () => void;
+  onRoleDeleted: (roleId: string) => void;
 }
 
 type SettingsTab = "ai" | "roles" | "workspace";
@@ -23,7 +24,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   roles,
   onClose,
   onSaved,
-  onRoleUpdated
+  onRoleUpdated,
+  onRoleDeleted
 }) => {
   const [tab, setTab] = useState<SettingsTab>("ai");
   const [draft, setDraft] = useState<OfficeSettings>({ ...DEFAULT_OFFICE_SETTINGS, ...settings });
@@ -33,6 +35,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   ]);
   const [loadingModels, setLoadingModels] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // Per-role drafts
   const [roleDrafts, setRoleDrafts] = useState<
@@ -109,6 +113,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleDeleteRole = async (roleId: string) => {
+    setDeletingId(roleId);
+    try {
+      const res = await fetch(`/api/v1/roles/${encodeURIComponent(roleId)}`, { method: "DELETE" });
+      if (res.ok) {
+        setConfirmDeleteId(null);
+        onRoleDeleted(roleId);
+      }
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleResetDefault = () => {
+    setDraft({ ...DEFAULT_OFFICE_SETTINGS });
+    setExtraDirsText("");
   };
 
   const ensureModelInOptions = (current: string) => {
@@ -261,7 +283,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             <div className="form-footer">
-              <span className="cmd-sub">Disimpan ke .vo-data/settings.json</span>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <button type="button" className="btn-ghost-xs" onClick={handleResetDefault}>
+                  Reset Default
+                </button>
+                <span className="cmd-sub">Disimpan ke .vo-data/settings.json</span>
+              </div>
               <button type="button" className="btn-primary" disabled={saving} onClick={handleSaveGlobal}>
                 {saving ? "Menyimpan..." : "Simpan Pengaturan"}
               </button>
@@ -317,6 +344,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <option value="medium">Med</option>
                       <option value="high">High</option>
                     </select>
+                    <div className="settings-role-del">
+                      {r.isDefault ? (
+                        <span className="role-core-tag" title="Role bawaan sistem">Core</span>
+                      ) : confirmDeleteId === r.roleId ? (
+                        <button
+                          type="button"
+                          className="btn-danger-xs"
+                          disabled={deletingId === r.roleId}
+                          onClick={() => handleDeleteRole(r.roleId)}
+                        >
+                          {deletingId === r.roleId ? "..." : "Yakin?"}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn-ghost-xs"
+                          title={`Hapus role ${r.name}`}
+                          onClick={() => setConfirmDeleteId(r.roleId)}
+                        >
+                          Hapus
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -359,7 +409,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </label>
 
             <div className="form-footer">
-              <span className="cmd-sub">Disimpan ke .vo-data/settings.json</span>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <button type="button" className="btn-ghost-xs" onClick={handleResetDefault}>
+                  Reset Default
+                </button>
+                <span className="cmd-sub">Disimpan ke .vo-data/settings.json</span>
+              </div>
               <button type="button" className="btn-primary" disabled={saving} onClick={handleSaveGlobal}>
                 {saving ? "Menyimpan..." : "Simpan Pengaturan"}
               </button>

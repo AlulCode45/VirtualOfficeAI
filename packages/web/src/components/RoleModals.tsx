@@ -112,8 +112,9 @@ export const HireRoleModal: React.FC<HireRoleModalProps> = ({ onClose, onHired }
           <label className="audio-row">
             <span>Execution Mode</span>
             <select value={executionMode} onChange={(e) => setExecutionMode(e.target.value as ExecutionMode)}>
-              <option value="plan">plan (Read-only / Rencana)</option>
+              <option value="auto">auto (Otomatis)</option>
               <option value="accept-edits">accept-edits (Edit Kode)</option>
+              <option value="plan">plan (Read-only / Rencana)</option>
             </select>
           </label>
         </div>

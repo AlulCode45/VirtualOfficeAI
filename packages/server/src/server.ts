@@ -93,7 +93,7 @@ export function createBridgeServer(options: BridgeServerOptions) {
     const origin = req.headers.origin;
     if (origin && isAllowedLocalOrigin(origin)) {
       res.setHeader("Access-Control-Allow-Origin", origin);
-      res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
       res.setHeader("Access-Control-Allow-Headers", "Content-Type");
     }
     if (req.method === "OPTIONS") {
@@ -273,6 +273,14 @@ export function createBridgeServer(options: BridgeServerOptions) {
         const updated = store.saveRoleProfile(roleId, body);
         broadcast({ type: "roles_updated", data: store.getRoles() });
         return sendJson(res, 200, { role: updated });
+      }
+
+      if (req.method === "DELETE" && roleUpdateMatch) {
+        const roleId = decodeURIComponent(roleUpdateMatch[1]);
+        const deleted = store.deleteRoleProfile(roleId);
+        broadcast({ type: "roles_updated", data: store.getRoles() });
+        broadcast({ type: "snapshot", data: store.getSnapshot() });
+        return sendJson(res, 200, { deleted });
       }
 
       if (req.method === "POST" && pathname === "/api/v1/missions/plan") {
@@ -524,6 +532,7 @@ export function createBridgeServer(options: BridgeServerOptions) {
       ) {
         return sendJson(res, 422, { error: msg });
       }
+      if (msg === "CANNOT_DELETE_DEFAULT_ROLE") return sendJson(res, 400, { error: msg });
       if (msg.startsWith("ROLE_EXISTS:")) return sendJson(res, 409, { error: msg });
       if (msg.startsWith("ROLE_NOT_FOUND:") || msg.startsWith("TASK_NOT_FOUND:")) {
         return sendJson(res, 404, { error: msg });

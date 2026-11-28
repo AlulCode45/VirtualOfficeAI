@@ -519,6 +519,11 @@ export const App: React.FC = () => {
           onRoleUpdated={() => {
             triggerToast("Model per-role berhasil diperbarui!");
           }}
+          onRoleDeleted={(roleId) => {
+            if (targetMode === roleId) setTargetMode("auto");
+            if (followRoleId === roleId) setFollowRoleId(null);
+            triggerToast(`Role ${roleId.toUpperCase()} telah dihapus.`);
+          }}
         />
       )}
 
@@ -577,6 +582,28 @@ export const App: React.FC = () => {
               >
                 Follow
               </button>
+              {(() => {
+                const sel = roles.find((r) => r.roleId === targetMode);
+                if (!sel || sel.isDefault) return null;
+                return (
+                  <button
+                    type="button"
+                    className="target-chip chip-danger"
+                    title={`Hapus custom role ${sel.name}`}
+                    onClick={async () => {
+                      if (!window.confirm(`Hapus role "${sel.name}" (${sel.roleId}) dan SKILL.md-nya?`)) return;
+                      const res = await fetch(`/api/v1/roles/${encodeURIComponent(sel.roleId)}`, { method: "DELETE" });
+                      if (res.ok) {
+                        setTargetMode("auto");
+                        if (followRoleId === sel.roleId) setFollowRoleId(null);
+                        triggerToast(`Role ${sel.name} dihapus.`);
+                      }
+                    }}
+                  >
+                    Hapus Role
+                  </button>
+                );
+              })()}
             </>
           )}
           <button type="button" className="target-chip chip-util" onClick={() => setShowHire(true)}>

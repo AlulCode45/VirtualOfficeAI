@@ -287,6 +287,36 @@ export class OfficeStore {
     return newRole;
   }
 
+  public deleteRoleProfile(roleId: string): RoleProfile {
+    const idx = this.roles.findIndex((r) => r.roleId === roleId);
+    if (idx === -1) throw new Error(`ROLE_NOT_FOUND:${roleId}`);
+    const target = this.roles[idx];
+    if (target.isDefault) throw new Error("CANNOT_DELETE_DEFAULT_ROLE");
+
+    this.roles.splice(idx, 1);
+    const agentId = `agent-${roleId}`;
+    this.agents.delete(agentId);
+    const timer = this.doneTimers.get(agentId);
+    if (timer) {
+      clearTimeout(timer);
+      this.doneTimers.delete(agentId);
+    }
+
+    // Safely remove custom skill directory inside .agents/skills/vo-role-<roleId>
+    try {
+      const skillFile = this.resolveSafeSkillPath(roleId);
+      const skillDir = path.dirname(skillFile);
+      if (fs.existsSync(skillDir)) {
+        fs.rmSync(skillDir, { recursive: true, force: true });
+      }
+    } catch {
+      // Non-fatal cleanup
+    }
+
+    this.persistRolesJson();
+    return target;
+  }
+
   private persistRolesJson(): void {
     const rolesPath = path.join(this.workspaceRoot, "office", "roles.json");
     fs.mkdirSync(path.dirname(rolesPath), { recursive: true });
