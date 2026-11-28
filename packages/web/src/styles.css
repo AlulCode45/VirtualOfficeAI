@@ -1701,3 +1701,32 @@ input[type="color"] {
 .md-table tr:last-child td {
   border-bottom: none;
 }
+
+/* High-contrast Expand / Collapse Toggle Icon for Task & Chat Cards */
+.expand-toggle-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(148, 163, 184, 0.12);
+  color: #f8fafc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 0.18s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.timeline-step-head:hover .expand-toggle-btn {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #7dd3fc;
+}
+
+.expand-toggle-btn.is-open svg {
+  transform: rotate(180deg);
+}
+
+.expand-toggle-btn svg {
+  transition: transform 0.18s ease;
+}
