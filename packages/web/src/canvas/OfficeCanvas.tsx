@@ -277,19 +277,24 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
       lastTs = now;
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const targetW = CANVAS_W * dpr;
-      const targetH = CANVAS_H * dpr;
+      const viewW = canvas.clientWidth || window.innerWidth;
+      const viewH = canvas.clientHeight || window.innerHeight;
+      const targetW = Math.round(viewW * dpr);
+      const targetH = Math.round(viewH * dpr);
       if (canvas.width !== targetW || canvas.height !== targetH) {
         canvas.width = targetW;
         canvas.height = targetH;
       }
+
+      // Edge-to-edge cover scale (zero left/right letterbox!)
+      const baseScale = Math.max(viewW / CANVAS_W, viewH / CANVAS_H);
 
       // Smooth Cinematic Camera follow & lerp
       const cam = camRef.current;
       if (followRoleId) {
         const fm = motionsRef.current.get(followRoleId);
         if (fm) {
-          cam.targetZoom = 1.5;
+          cam.targetZoom = 1.45;
           cam.targetPanX = CANVAS_W / 2 - fm.x;
           cam.targetPanY = CANVAS_H / 2 - (fm.y - 20);
         }
@@ -302,11 +307,12 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
       ctx.save();
       ctx.scale(dpr, dpr);
       ctx.imageSmoothingEnabled = false;
-      ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.clearRect(0, 0, viewW, viewH);
 
-      // Apply camera transform around center
-      ctx.translate(CANVAS_W / 2, CANVAS_H / 2);
-      ctx.scale(cam.zoom, cam.zoom);
+      // Apply cover-fill + camera transform centered on the full viewport
+      const totalScale = baseScale * cam.zoom;
+      ctx.translate(viewW / 2, viewH / 2);
+      ctx.scale(totalScale, totalScale);
       ctx.translate(-CANVAS_W / 2 + cam.panX, -CANVAS_H / 2 + cam.panY);
 
       // Layer 0: Cached Pixel Art Office Background (Day/Night + Theme)
@@ -629,19 +635,17 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-    // Account for object-fit: contain letterbox if any
-    const scaleFit = Math.min(rect.width / CANVAS_W, rect.height / CANVAS_H);
-    const drawW = CANVAS_W * scaleFit;
-    const drawH = CANVAS_H * scaleFit;
-    const offX = rect.left + (rect.width - drawW) / 2;
-    const offY = rect.top + (rect.height - drawH) / 2;
-
-    const screenX = (clientX - offX) / scaleFit;
-    const screenY = (clientY - offY) / scaleFit;
+    const viewW = rect.width;
+    const viewH = rect.height;
+    const baseScale = Math.max(viewW / CANVAS_W, viewH / CANVAS_H);
     const cam = camRef.current;
+    const totalScale = baseScale * cam.zoom;
+
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
     return {
-      mx: (screenX - CANVAS_W / 2) / cam.zoom + CANVAS_W / 2 - cam.panX,
-      my: (screenY - CANVAS_H / 2) / cam.zoom + CANVAS_H / 2 - cam.panY
+      mx: (sx - viewW / 2) / totalScale + CANVAS_W / 2 - cam.panX,
+      my: (sy - viewH / 2) / totalScale + CANVAS_H / 2 - cam.panY
     };
   };
 
