@@ -186,7 +186,11 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
   }, [latestTask]);
 
   return (
-    <aside className="timeline-drawer" aria-label="Urutan Kerja & Output Tim AI">
+    <aside
+      className="timeline-drawer"
+      aria-label="Urutan Kerja & Output Tim AI"
+      onWheel={(e) => e.stopPropagation()}
+    >
       <div className="drawer-header">
         <div>
           <div className="drawer-title-row">
