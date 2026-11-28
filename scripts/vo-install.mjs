@@ -58,7 +58,6 @@ hooksJson["virtual-office-observer"] = {
   enabled: true,
   SessionStart: [{ type: "command", command: hookCmd, timeout: 2 }],
   PreInvocation: [{ type: "command", command: hookCmd, timeout: 2 }],
-  PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: hookCmd, timeout: 2 }] }],
   PostToolUse: [{ matcher: "*", hooks: [{ type: "command", command: hookCmd, timeout: 2 }] }],
   PostInvocation: [{ type: "command", command: hookCmd, timeout: 2 }],
   Stop: [{ type: "command", command: hookCmd, timeout: 2 }]

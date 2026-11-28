@@ -65,7 +65,7 @@ test("TC-001 & TC-002: Hook ingestion, deterministic 0-token mapping, and WebSoc
     });
 
     assert.equal(hookRes.status, 0);
-    assert.deepEqual(JSON.parse(hookRes.stdout.trim()), { decision: "ask" });
+    assert.deepEqual(JSON.parse(hookRes.stdout.trim()), {});
 
     await new Promise((r) => setTimeout(r, 40));
     const evtMsg = received.find((m) => m.type === "event");
@@ -98,7 +98,7 @@ test("TC-005: Hook script fail-open under 150ms when Bridge Server is offline", 
   const elapsed = Date.now() - started;
 
   assert.equal(res.status, 0);
-  assert.deepEqual(JSON.parse(res.stdout.trim()), { decision: "ask" });
+  assert.deepEqual(JSON.parse(res.stdout.trim()), {});
   // Node cold start + connection refused should stay fast
   assert.ok(elapsed < 1000, `Expected fast fail-open, got ${elapsed}ms`);
 });

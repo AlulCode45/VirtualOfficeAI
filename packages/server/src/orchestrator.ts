@@ -120,70 +120,87 @@ export class TaskOrchestrator {
     let stderrText = "";
     let lastStreamPushAt = 0;
 
+    const processLine = (line: string) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      try {
+        const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+        const resultObj =
+          parsed.result && typeof parsed.result === "object"
+            ? (parsed.result as Record<string, unknown>)
+            : null;
+        const stepObj =
+          parsed.step_update && typeof parsed.step_update === "object"
+            ? (parsed.step_update as Record<string, unknown>)
+            : null;
+
+        const convId =
+          (typeof parsed.conversationId === "string" && parsed.conversationId) ||
+          (typeof parsed.conversation_id === "string" && parsed.conversation_id) ||
+          (typeof resultObj?.conversation_id === "string" && resultObj.conversation_id) ||
+          (typeof stepObj?.conversation_id === "string" && stepObj.conversation_id) ||
+          null;
+        if (convId && !task.conversationId) {
+          task.conversationId = convId;
+          this.store.bindConversationToRole(convId, role.roleId);
+        }
+
+        if (stepObj && typeof stepObj.text_delta === "string" && stepObj.text_delta) {
+          const nextLog = (task.outputLog ?? "") + redactString(stepObj.text_delta);
+          task.outputLog = nextLog.slice(-8000);
+          const nowMs = Date.now();
+          if (nowMs - lastStreamPushAt >= 280) {
+            lastStreamPushAt = nowMs;
+            this.store.upsertTask(task);
+            this.onBroadcast({ type: "task_updated", data: task });
+          }
+        }
+
+        if (stepObj && typeof stepObj.error === "string" && stepObj.error) {
+          const errLine = `\n[Step Error] ${redactString(stepObj.error)}\n`;
+          task.outputLog = ((task.outputLog ?? "") + errLine).slice(-8000);
+          task.errorMessage = redactString(stepObj.error).slice(0, 400);
+        }
+
+        if (resultObj && typeof resultObj.error === "string" && resultObj.error) {
+          task.errorMessage = redactString(resultObj.error).slice(0, 400);
+          if (!task.outputLog) {
+            task.outputLog = `[Error] ${task.errorMessage}`;
+          }
+        }
+
+        const usageObj =
+          (resultObj?.usage && typeof resultObj.usage === "object"
+            ? (resultObj.usage as Record<string, unknown>)
+            : null) ||
+          (stepObj?.usage && typeof stepObj.usage === "object"
+            ? (stepObj.usage as Record<string, unknown>)
+            : null);
+        if (usageObj && typeof usageObj.total_tokens === "number") {
+          task.totalTokens = usageObj.total_tokens;
+        }
+        const textCandidate =
+          (typeof resultObj?.response === "string" && resultObj.response) ||
+          (typeof parsed.result === "string" && parsed.result) ||
+          (typeof parsed.text === "string" && parsed.text) ||
+          (typeof parsed.message === "string" && parsed.message);
+        if (textCandidate) {
+          lastSummary = redactString(textCandidate).slice(0, 400);
+          if (!task.outputLog) {
+            task.outputLog = redactString(textCandidate).slice(0, 8000);
+          }
+        }
+      } catch {
+        // Ignore non-JSON lines defensively (TR-02)
+      }
+    };
+
     child.stdout?.on("data", (chunk: Buffer) => {
       stdoutBuffer += chunk.toString("utf-8");
       const lines = stdoutBuffer.split("\n");
       stdoutBuffer = lines.pop() ?? "";
       for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        try {
-          const parsed = JSON.parse(trimmed) as Record<string, unknown>;
-          const resultObj =
-            parsed.result && typeof parsed.result === "object"
-              ? (parsed.result as Record<string, unknown>)
-              : null;
-          const stepObj =
-            parsed.step_update && typeof parsed.step_update === "object"
-              ? (parsed.step_update as Record<string, unknown>)
-              : null;
-
-          const convId =
-            (typeof parsed.conversationId === "string" && parsed.conversationId) ||
-            (typeof parsed.conversation_id === "string" && parsed.conversation_id) ||
-            (typeof resultObj?.conversation_id === "string" && resultObj.conversation_id) ||
-            (typeof stepObj?.conversation_id === "string" && stepObj.conversation_id) ||
-            null;
-          if (convId && !task.conversationId) {
-            task.conversationId = convId;
-            this.store.bindConversationToRole(convId, role.roleId);
-          }
-
-          if (stepObj && typeof stepObj.text_delta === "string" && stepObj.text_delta) {
-            const nextLog = (task.outputLog ?? "") + redactString(stepObj.text_delta);
-            task.outputLog = nextLog.slice(-8000);
-            const nowMs = Date.now();
-            if (nowMs - lastStreamPushAt >= 280) {
-              lastStreamPushAt = nowMs;
-              this.store.upsertTask(task);
-              this.onBroadcast({ type: "task_updated", data: task });
-            }
-          }
-
-          const usageObj =
-            (resultObj?.usage && typeof resultObj.usage === "object"
-              ? (resultObj.usage as Record<string, unknown>)
-              : null) ||
-            (stepObj?.usage && typeof stepObj.usage === "object"
-              ? (stepObj.usage as Record<string, unknown>)
-              : null);
-          if (usageObj && typeof usageObj.total_tokens === "number") {
-            task.totalTokens = usageObj.total_tokens;
-          }
-          const textCandidate =
-            (typeof resultObj?.response === "string" && resultObj.response) ||
-            (typeof parsed.result === "string" && parsed.result) ||
-            (typeof parsed.text === "string" && parsed.text) ||
-            (typeof parsed.message === "string" && parsed.message);
-          if (textCandidate) {
-            lastSummary = redactString(textCandidate).slice(0, 400);
-            if (!task.outputLog) {
-              task.outputLog = redactString(textCandidate).slice(0, 8000);
-            }
-          }
-        } catch {
-          // Ignore non-JSON lines defensively (TR-02)
-        }
+        processLine(line);
       }
     });
 
@@ -209,6 +226,10 @@ export class TaskOrchestrator {
     });
 
     child.on("close", (code) => {
+      if (stdoutBuffer.trim()) {
+        processLine(stdoutBuffer);
+        stdoutBuffer = "";
+      }
       this.activeProcesses.delete(taskId);
       if (task.status === "cancelled") return;
       task.finishedAt = new Date().toISOString();

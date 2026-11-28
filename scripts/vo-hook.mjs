@@ -41,12 +41,8 @@ async function main() {
     // Fail-open: never block or crash agy when Bridge Server is offline/slow
   }
 
-  // Respect existing agy permission cache on PreToolUse; empty object for all other hooks
-  if (hookEventName === "PreToolUse") {
-    process.stdout.write(JSON.stringify({ decision: "ask" }) + "\n");
-  } else {
-    process.stdout.write("{}\n");
-  }
+  // Pure observer: always return {} so agy keeps its native permission policy (never forces ask/deny in -p mode)
+  process.stdout.write("{}\n");
 }
 
 main().catch(() => {
