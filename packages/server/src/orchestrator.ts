@@ -194,7 +194,7 @@ export class TaskOrchestrator {
         const clean = out.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "");
         for (const rawLine of clean.split(/\r?\n/)) {
           const line = rawLine.replace(/^.*\r/, "").trim();
-          const m = line.match(/^([a-z0-9][a-z0-9._-]+)\s{2,}(.+)$/i);
+          const m = line.match(/^([a-z0-9][a-z0-9._-]+)(?:\t+|\s{2,})(.+)$/i);
           if (m && !models.some((x) => x.id === m[1])) {
             models.push({ id: m[1].trim(), label: m[2].trim() });
           }

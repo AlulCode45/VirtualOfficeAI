@@ -67,6 +67,54 @@ function renderMarkdownBlocks(text: string): React.ReactNode[] {
       continue;
     }
 
+    // Horizontal divider
+    if (/^(-{3,}|\*{3,})$/.test(trimmed)) {
+      nodes.push(<hr key={key++} className="md-hr" />);
+      i += 1;
+      continue;
+    }
+
+    // Markdown table (| col1 | col2 |)
+    if (trimmed.startsWith("|") && trimmed.endsWith("|") && i + 1 < lines.length && /^\|[\s:-]+\|/.test(lines[i + 1].trim())) {
+      const parseRow = (row: string) =>
+        row
+          .trim()
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((c) => c.trim());
+      const headers = parseRow(trimmed);
+      i += 2; // skip header + separator
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith("|") && lines[i].trim().endsWith("|")) {
+        rows.push(parseRow(lines[i]));
+        i += 1;
+      }
+      nodes.push(
+        <div key={key++} className="md-table-wrap">
+          <table className="md-table">
+            <thead>
+              <tr>
+                {headers.map((h, hi) => (
+                  <th key={hi}>{renderInline(h)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, ri) => (
+                <tr key={ri}>
+                  {r.map((cell, ci) => (
+                    <td key={ci}>{renderInline(cell)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+
     // Headings
     const hMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
     if (hMatch) {

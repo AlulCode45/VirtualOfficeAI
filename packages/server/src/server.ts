@@ -1,6 +1,7 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { WebSocketServer, WebSocket } from "ws";
 import {
   analyzeAndRoutePrompt,
@@ -14,6 +15,8 @@ import { OfficeStore } from "./store.js";
 import { TaskOrchestrator, type DispatchTaskInput } from "./orchestrator.js";
 
 const MAX_BODY_BYTES = 512 * 1024; // 512 KB
+const __serverDir = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_APP_ROOT = path.resolve(__serverDir, "..", "..", "..");
 
 export interface BridgeServerOptions {
   workspaceRoot: string;
@@ -379,7 +382,9 @@ export function createBridgeServer(options: BridgeServerOptions) {
       }
 
       if (req.method === "GET" && pathname === "/api/v1/audio/tracks") {
-        const audioDir = path.resolve(options.workspaceRoot, "assets", "audio");
+        const wsAudio = path.resolve(options.workspaceRoot, "assets", "audio");
+        const appAudio = path.resolve(DEFAULT_APP_ROOT, "assets", "audio");
+        const audioDir = fs.existsSync(wsAudio) ? wsAudio : appAudio;
         if (!fs.existsSync(audioDir)) {
           return sendJson(res, 200, { tracks: [] });
         }
@@ -394,7 +399,9 @@ export function createBridgeServer(options: BridgeServerOptions) {
 
       if (req.method === "GET" && pathname.startsWith("/assets/audio/")) {
         const rel = decodeURIComponent(pathname.replace("/assets/audio/", ""));
-        const audioBase = path.resolve(options.workspaceRoot, "assets", "audio");
+        const wsAudio = path.resolve(options.workspaceRoot, "assets", "audio");
+        const appAudio = path.resolve(DEFAULT_APP_ROOT, "assets", "audio");
+        const audioBase = fs.existsSync(wsAudio) ? wsAudio : appAudio;
         const target = path.resolve(audioBase, rel);
         if (!target.startsWith(audioBase + path.sep) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
           return sendJson(res, 404, { error: "Audio file not found" });
@@ -479,7 +486,7 @@ export function createBridgeServer(options: BridgeServerOptions) {
 
       const cancelMatch = pathname.match(/^\/api\/v1\/tasks\/([^/]+)\/cancel$/);
       if (req.method === "POST" && cancelMatch) {
-        const task = orchestrator.cancelTask(cancelMatch[1]);
+        const task = orchestrator.cancelTask(decodeURIComponent(cancelMatch[1]));
         if (!task) return sendJson(res, 404, { error: "Task not found" });
         return sendJson(res, 200, { task });
       }
@@ -487,7 +494,9 @@ export function createBridgeServer(options: BridgeServerOptions) {
       // Optional local-only static serving of ModernOffice2DProps_v1.0
       if (req.method === "GET" && pathname.startsWith("/assets/office-props/")) {
         const rel = pathname.replace("/assets/office-props/", "");
-        const propsBase = path.resolve(options.workspaceRoot, "assets", "ModernOffice2DProps_v1.0");
+        const wsProps = path.resolve(options.workspaceRoot, "assets", "ModernOffice2DProps_v1.0");
+        const appProps = path.resolve(DEFAULT_APP_ROOT, "assets", "ModernOffice2DProps_v1.0");
+        const propsBase = fs.existsSync(wsProps) ? wsProps : appProps;
         const target = path.resolve(propsBase, rel);
         if (!target.startsWith(propsBase + path.sep) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
           return sendJson(res, 404, { error: "Asset not found" });
@@ -507,6 +516,7 @@ export function createBridgeServer(options: BridgeServerOptions) {
       if (msg === "INVALID_JSON") return sendJson(res, 400, { error: msg });
       if (
         msg === "EMPTY_PROMPT" ||
+        msg === "EMPTY_REPLY" ||
         msg === "INVALID_ROLE_ID" ||
         msg === "INVALID_ROLE_NAME" ||
         msg === "INVALID_SKILL_PATH" ||
@@ -515,7 +525,9 @@ export function createBridgeServer(options: BridgeServerOptions) {
         return sendJson(res, 422, { error: msg });
       }
       if (msg.startsWith("ROLE_EXISTS:")) return sendJson(res, 409, { error: msg });
-      if (msg.startsWith("ROLE_NOT_FOUND:")) return sendJson(res, 404, { error: msg });
+      if (msg.startsWith("ROLE_NOT_FOUND:") || msg.startsWith("TASK_NOT_FOUND:")) {
+        return sendJson(res, 404, { error: msg });
+      }
       return sendJson(res, 500, { error: msg });
     }
   });

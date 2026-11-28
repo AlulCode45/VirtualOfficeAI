@@ -1634,3 +1634,40 @@ input[type="color"] {
   color: #fde68a;
   white-space: nowrap;
 }
+
+/* Markdown Tables & Dividers in FormattedOutput */
+.md-hr {
+  border: none;
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+  margin: 8px 0;
+}
+
+.md-table-wrap {
+  overflow-x: auto;
+  margin: 6px 0;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 8px;
+}
+
+.md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.md-table th,
+.md-table td {
+  padding: 6px 9px;
+  text-align: left;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.md-table th {
+  background: rgba(30, 41, 59, 0.85);
+  color: #7dd3fc;
+  font-weight: 700;
+}
+
+.md-table tr:last-child td {
+  border-bottom: none;
+}

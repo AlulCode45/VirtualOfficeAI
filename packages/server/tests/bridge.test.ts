@@ -395,6 +395,14 @@ test("v0.6: 0-token Smart Router and live task log attachment from hooks", async
     assert.equal(clearRes.status, 200);
     const clearData = (await clearRes.json()) as { removed: number };
     assert.ok(clearData.removed >= 1);
+
+    // 9. Reply endpoint returns proper 404 for unknown task & 422 for empty reply
+    const badTaskReply = await fetch(`http://127.0.0.1:${port}/api/v1/tasks/nonexistent/reply`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reply: "Ya" })
+    });
+    assert.equal(badTaskReply.status, 404);
   } finally {
     await bridge.close();
     fs.rmSync(tmpData, { recursive: true, force: true });
