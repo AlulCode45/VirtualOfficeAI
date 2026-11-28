@@ -11,3 +11,19 @@ assets/ModernOffice2DProps_v1.0/
 assets/audio/*.mp3
 assets/audio/*.wav
 assets/audio/*.ogg
+
+# Local IdeaForge planning toolkit & private PRDs (kept local, excluded from Git)
+.agents/skills/*
+!.agents/skills/vo-role-*/
+.cursor/
+.github/
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+templates/
+ideas/
+prps/
+prds/
+scripts/init_project.py
+scripts/lint_project.py
+scripts/install_skills.py
