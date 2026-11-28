@@ -1,0 +1,130 @@
+export type AgentState =
+  | "idle"
+  | "walking"
+  | "thinking"
+  | "reading"
+  | "typing"
+  | "talking"
+  | "waiting_approval"
+  | "error"
+  | "done";
+
+export type EventSource = "agy_hook" | "agy_stream" | "orchestrator" | "system";
+
+export type ExecutionMode = "plan" | "accept-edits" | "auto";
+export type EffortLevel = "low" | "medium" | "high";
+
+export interface SeatCoord {
+  x: number;
+  y: number;
+  facing: "up" | "down" | "left" | "right";
+}
+
+export interface AvatarTheme {
+  shirt: string;
+  accent: string;
+  accessory: "glasses" | "clipboard" | "headphones" | "mug" | "badge" | "none";
+}
+
+export interface RoleProfile {
+  roleId: string;
+  name: string;
+  title: string;
+  deskZoneId: string;
+  seat: SeatCoord;
+  avatarTheme: AvatarTheme;
+  skillPath: string;
+  defaultModel: string;
+  defaultEffort: EffortLevel;
+  maxTimeoutSec: number;
+  executionMode: ExecutionMode;
+  isDefault: boolean;
+}
+
+export interface AgentRuntimeState {
+  agentId: string;
+  roleId: string;
+  conversationId: string | null;
+  state: AgentState;
+  currentTaskId: string | null;
+  currentTool: string | null;
+  speechText: string | null;
+  targetRoleId: string | null;
+  posX: number;
+  posY: number;
+  updatedAt: string;
+}
+
+export interface OfficeEventPayload {
+  toolName?: string | null;
+  summary: string;
+  mappedState: AgentState;
+  targetRoleId?: string | null;
+  error?: string | null;
+  rawHookEvent?: string | null;
+  argsPreview?: unknown;
+}
+
+export interface OfficeEvent {
+  eventId: string;
+  timestamp: string;
+  source: EventSource;
+  eventType: string;
+  agentId: string;
+  roleId: string;
+  taskId: string | null;
+  conversationId: string | null;
+  stepIdx: number | null;
+  payload: OfficeEventPayload;
+}
+
+export type TaskStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+
+export interface TaskRun {
+  taskId: string;
+  clientRequestId: string;
+  roleId: string;
+  conversationId: string | null;
+  prompt: string;
+  model: string;
+  effort: EffortLevel;
+  status: TaskStatus;
+  pid: number | null;
+  startedAt: string;
+  finishedAt: string | null;
+  summary: string | null;
+  errorMessage: string | null;
+}
+
+export interface AgyHookPayload {
+  hookEventName?: string;
+  conversationId?: string;
+  workspacePaths?: string[];
+  transcriptPath?: string;
+  artifactDirectoryPath?: string;
+  modelName?: string;
+  lastUserInput?: string;
+  cwd?: string;
+  stepIdx?: number;
+  error?: string;
+  terminationReason?: string;
+  fullyIdle?: boolean;
+  toolCall?: {
+    id?: string;
+    name?: string;
+    args?: Record<string, unknown>;
+  };
+}
+
+export interface OfficeSnapshot {
+  roles: RoleProfile[];
+  agents: AgentRuntimeState[];
+  recentEvents: OfficeEvent[];
+  tasks: TaskRun[];
+  serverTime: string;
+}
+
+export type WsMessage =
+  | { type: "snapshot"; data: OfficeSnapshot }
+  | { type: "event"; data: OfficeEvent; agent: AgentRuntimeState }
+  | { type: "task_updated"; data: TaskRun };

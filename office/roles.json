@@ -1,0 +1,74 @@
+{
+  "roles": [
+    {
+      "roleId": "owner",
+      "name": "Owner",
+      "title": "Product Owner / Founder",
+      "deskZoneId": "zone-exec",
+      "seat": { "x": 180, "y": 170, "facing": "down" },
+      "avatarTheme": { "shirt": "#1E3A5F", "accent": "#EAB308", "accessory": "glasses" },
+      "skillPath": ".agents/skills/vo-role-owner/SKILL.md",
+      "defaultModel": "auto",
+      "defaultEffort": "medium",
+      "maxTimeoutSec": 180,
+      "executionMode": "plan",
+      "isDefault": true
+    },
+    {
+      "roleId": "pm",
+      "name": "Project Manager",
+      "title": "Delivery & Coordination",
+      "deskZoneId": "zone-pm",
+      "seat": { "x": 420, "y": 170, "facing": "down" },
+      "avatarTheme": { "shirt": "#0F766E", "accent": "#F59E0B", "accessory": "clipboard" },
+      "skillPath": ".agents/skills/vo-role-pm/SKILL.md",
+      "defaultModel": "default",
+      "defaultEffort": "low",
+      "maxTimeoutSec": 180,
+      "executionMode": "plan",
+      "isDefault": true
+    },
+    {
+      "roleId": "frontend",
+      "name": "Frontend",
+      "title": "Frontend & UI Engineer",
+      "deskZoneId": "zone-eng",
+      "seat": { "x": 220, "y": 390, "facing": "up" },
+      "avatarTheme": { "shirt": "#2563EB", "accent": "#38BDF8", "accessory": "headphones" },
+      "skillPath": ".agents/skills/vo-role-frontend/SKILL.md",
+      "defaultModel": "auto",
+      "defaultEffort": "medium",
+      "maxTimeoutSec": 300,
+      "executionMode": "accept-edits",
+      "isDefault": true
+    },
+    {
+      "roleId": "backend",
+      "name": "Backend",
+      "title": "Backend & API Engineer",
+      "deskZoneId": "zone-eng",
+      "seat": { "x": 480, "y": 390, "facing": "up" },
+      "avatarTheme": { "shirt": "#334155", "accent": "#10B981", "accessory": "mug" },
+      "skillPath": ".agents/skills/vo-role-backend/SKILL.md",
+      "defaultModel": "auto",
+      "defaultEffort": "medium",
+      "maxTimeoutSec": 300,
+      "executionMode": "accept-edits",
+      "isDefault": true
+    },
+    {
+      "roleId": "qa",
+      "name": "QA Engineer",
+      "title": "Quality Assurance & Testing",
+      "deskZoneId": "zone-qa",
+      "seat": { "x": 760, "y": 390, "facing": "left" },
+      "avatarTheme": { "shirt": "#7C3AED", "accent": "#F43F5E", "accessory": "badge" },
+      "skillPath": ".agents/skills/vo-role-qa/SKILL.md",
+      "defaultModel": "default",
+      "defaultEffort": "low",
+      "maxTimeoutSec": 240,
+      "executionMode": "accept-edits",
+      "isDefault": true
+    }
+  ]
+}

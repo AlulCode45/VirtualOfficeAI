@@ -1,0 +1,246 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { redactString, type EffortLevel, type TaskRun } from "@vo/shared";
+import type { OfficeStore } from "./store.js";
+
+export interface DispatchTaskInput {
+  clientRequestId?: string;
+  roleId: string;
+  prompt: string;
+  conversationId?: string;
+  model?: string;
+  effort?: EffortLevel;
+}
+
+export class TaskOrchestrator {
+  private readonly workspaceRoot: string;
+  private readonly store: OfficeStore;
+  private readonly onBroadcast: (msg: unknown) => void;
+  private readonly activeProcesses = new Map<string, ChildProcess>();
+
+  constructor(workspaceRoot: string, store: OfficeStore, onBroadcast: (msg: unknown) => void) {
+    this.workspaceRoot = workspaceRoot;
+    this.store = store;
+    this.onBroadcast = onBroadcast;
+  }
+
+  public dispatchTask(input: DispatchTaskInput): { task: TaskRun; deduplicated: boolean } {
+    const clientRequestId = input.clientRequestId?.trim() || crypto.randomUUID();
+    const existing = this.store.findTaskByClientRequestId(clientRequestId);
+    if (existing) {
+      return { task: existing, deduplicated: true };
+    }
+
+    const role = this.store.getRole(input.roleId);
+    if (!role) {
+      throw new Error(`ROLE_NOT_FOUND:${input.roleId}`);
+    }
+
+    const promptText = input.prompt.trim();
+    if (!promptText) {
+      throw new Error("EMPTY_PROMPT");
+    }
+
+    const taskId = `task_${crypto.randomBytes(6).toString("hex")}`;
+    const model = input.model?.trim() || role.defaultModel || "flash";
+    const effort = input.effort || role.defaultEffort || "low";
+
+    const task: TaskRun = {
+      taskId,
+      clientRequestId,
+      roleId: role.roleId,
+      conversationId: input.conversationId?.trim() || null,
+      prompt: redactString(promptText),
+      model,
+      effort,
+      status: "running",
+      pid: null,
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+      summary: null,
+      errorMessage: null
+    };
+    this.store.upsertTask(task);
+
+    // Compact role context (token-efficient: loads only 1 role SKILL.md if present)
+    const skillAbs = path.join(this.workspaceRoot, role.skillPath);
+    let rolePrompt = `[role:${role.roleId}] `;
+    if (fs.existsSync(skillAbs)) {
+      const skillContent = fs.readFileSync(skillAbs, "utf-8").slice(0, 2000);
+      rolePrompt += `Ikuti SOP role ${role.name} berikut secara ringkas:\n${skillContent}\n\nTugas:\n${promptText}`;
+    } else {
+      rolePrompt += `Berperan sebagai ${role.name} (${role.title}). Tugas:\n${promptText}`;
+    }
+
+    const args = [
+      "-p",
+      rolePrompt,
+      "--output-format",
+      "stream-json",
+      "--mode",
+      role.executionMode,
+      "--print-timeout",
+      `${role.maxTimeoutSec}s`
+    ];
+    if (model && model !== "auto" && model !== "default") {
+      args.push("--model", model);
+    }
+    if (effort) {
+      args.push("--effort", effort);
+    }
+    if (task.conversationId) {
+      args.push("--conversation", task.conversationId);
+    }
+
+    const startEvt = this.store.recordCustomEvent(
+      role.roleId,
+      "orchestrator.task_started",
+      "thinking",
+      `Menerima tugas (${model}/${effort})...`,
+      { source: "orchestrator", taskId }
+    );
+    this.onBroadcast({ type: "event", data: startEvt.event, agent: startEvt.agent });
+    this.onBroadcast({ type: "task_updated", data: task });
+
+    const child = spawn("agy", args, {
+      cwd: this.workspaceRoot,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env }
+    });
+    task.pid = child.pid ?? null;
+    this.activeProcesses.set(taskId, child);
+
+    let stdoutBuffer = "";
+    let lastSummary = "";
+    let stderrText = "";
+
+    child.stdout?.on("data", (chunk: Buffer) => {
+      stdoutBuffer += chunk.toString("utf-8");
+      const lines = stdoutBuffer.split("\n");
+      stdoutBuffer = lines.pop() ?? "";
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        try {
+          const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+          const resultObj =
+            parsed.result && typeof parsed.result === "object"
+              ? (parsed.result as Record<string, unknown>)
+              : null;
+          const convId =
+            (typeof parsed.conversationId === "string" && parsed.conversationId) ||
+            (typeof parsed.conversation_id === "string" && parsed.conversation_id) ||
+            (typeof resultObj?.conversation_id === "string" && resultObj.conversation_id) ||
+            null;
+          if (convId && !task.conversationId) {
+            task.conversationId = convId;
+            this.store.bindConversationToRole(convId, role.roleId);
+          }
+          const textCandidate =
+            (typeof resultObj?.response === "string" && resultObj.response) ||
+            (typeof parsed.result === "string" && parsed.result) ||
+            (typeof parsed.text === "string" && parsed.text) ||
+            (typeof parsed.message === "string" && parsed.message);
+          if (textCandidate) {
+            lastSummary = redactString(textCandidate).slice(0, 400);
+          }
+        } catch {
+          // Ignore non-JSON lines defensively (TR-02)
+        }
+      }
+    });
+
+    child.stderr?.on("data", (chunk: Buffer) => {
+      stderrText += redactString(chunk.toString("utf-8")).slice(0, 500);
+    });
+
+    child.on("error", (err) => {
+      this.activeProcesses.delete(taskId);
+      task.status = "failed";
+      task.finishedAt = new Date().toISOString();
+      task.errorMessage = redactString(err.message);
+      this.store.upsertTask(task);
+      const evt = this.store.recordCustomEvent(
+        role.roleId,
+        "orchestrator.task_failed",
+        "error",
+        "Gagal menjalankan agy CLI",
+        { source: "orchestrator", taskId, error: task.errorMessage }
+      );
+      this.onBroadcast({ type: "event", data: evt.event, agent: evt.agent });
+      this.onBroadcast({ type: "task_updated", data: task });
+    });
+
+    child.on("close", (code) => {
+      this.activeProcesses.delete(taskId);
+      if (task.status === "cancelled") return;
+      task.finishedAt = new Date().toISOString();
+      if (code === 0) {
+        task.status = "completed";
+        task.summary = lastSummary || "Tugas selesai.";
+        this.store.upsertTask(task);
+        const evt = this.store.recordCustomEvent(
+          role.roleId,
+          "orchestrator.task_completed",
+          "done",
+          "Tugas selesai!",
+          { source: "orchestrator", taskId, conversationId: task.conversationId }
+        );
+        this.onBroadcast({ type: "event", data: evt.event, agent: evt.agent });
+      } else {
+        task.status = "failed";
+        task.errorMessage = stderrText || `agy exited with code ${code}`;
+        this.store.upsertTask(task);
+        const evt = this.store.recordCustomEvent(
+          role.roleId,
+          "orchestrator.task_failed",
+          "error",
+          `Error (exit ${code ?? "?"})`,
+          { source: "orchestrator", taskId, error: task.errorMessage }
+        );
+        this.onBroadcast({ type: "event", data: evt.event, agent: evt.agent });
+      }
+      this.onBroadcast({ type: "task_updated", data: task });
+    });
+
+    return { task, deduplicated: false };
+  }
+
+  public cancelTask(taskId: string): TaskRun | null {
+    const task = this.store.getTask(taskId);
+    if (!task) return null;
+    const child = this.activeProcesses.get(taskId);
+    if (child && !child.killed) {
+      child.kill("SIGTERM");
+      const killTimer = setTimeout(() => {
+        if (!child.killed) child.kill("SIGKILL");
+      }, 5000);
+      killTimer.unref();
+      this.activeProcesses.delete(taskId);
+    }
+    task.status = "cancelled";
+    task.finishedAt = new Date().toISOString();
+    this.store.upsertTask(task);
+    const evt = this.store.recordCustomEvent(
+      task.roleId,
+      "orchestrator.task_cancelled",
+      "idle",
+      "Tugas dibatalkan",
+      { source: "orchestrator", taskId }
+    );
+    this.onBroadcast({ type: "event", data: evt.event, agent: evt.agent });
+    this.onBroadcast({ type: "task_updated", data: task });
+    return task;
+  }
+
+  public shutdownAll(): void {
+    for (const [taskId, child] of this.activeProcesses.entries()) {
+      if (!child.killed) {
+        child.kill("SIGTERM");
+      }
+      this.activeProcesses.delete(taskId);
+    }
+  }
+}

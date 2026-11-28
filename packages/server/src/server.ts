@@ -1,0 +1,193 @@
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { WebSocketServer, WebSocket } from "ws";
+import type { AgyHookPayload } from "@vo/shared";
+import { OfficeStore } from "./store.js";
+import { TaskOrchestrator, type DispatchTaskInput } from "./orchestrator.js";
+
+const MAX_BODY_BYTES = 512 * 1024; // 512 KB
+
+export interface BridgeServerOptions {
+  workspaceRoot: string;
+  host?: string;
+  port?: number;
+  dataDir?: string;
+}
+
+export function isAllowedLocalOrigin(origin: string | undefined): boolean {
+  if (!origin) return true; // Non-browser local tools (curl, Node ws client)
+  try {
+    const u = new URL(origin);
+    return (
+      (u.protocol === "http:" || u.protocol === "https:") &&
+      (u.hostname === "localhost" || u.hostname === "127.0.0.1")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    req.on("data", (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > MAX_BODY_BYTES) {
+        reject(new Error("PAYLOAD_TOO_LARGE"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (chunks.length === 0) return resolve({});
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf-8")));
+      } catch {
+        reject(new Error("INVALID_JSON"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
+  const data = JSON.stringify(body);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": Buffer.byteLength(data)
+  });
+  res.end(data);
+}
+
+export function createBridgeServer(options: BridgeServerOptions) {
+  const host = options.host ?? "127.0.0.1";
+  const port = options.port ?? 4173;
+  const store = new OfficeStore(options.workspaceRoot, options.dataDir);
+  const clients = new Set<WebSocket>();
+
+  const broadcast = (msg: unknown) => {
+    const encoded = JSON.stringify(msg);
+    for (const ws of clients) {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(encoded);
+      }
+    }
+  };
+
+  const orchestrator = new TaskOrchestrator(options.workspaceRoot, store, broadcast);
+
+  const server = http.createServer(async (req, res) => {
+    const origin = req.headers.origin;
+    if (origin && isAllowedLocalOrigin(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    }
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    const urlObj = new URL(req.url ?? "/", `http://${host}:${port}`);
+    const pathname = urlObj.pathname;
+
+    try {
+      if (req.method === "GET" && pathname === "/api/v1/health") {
+        return sendJson(res, 200, { status: "ok", bind: host, rolesCount: store.getRoles().length });
+      }
+
+      if (req.method === "GET" && pathname === "/api/v1/office/state") {
+        return sendJson(res, 200, store.getSnapshot());
+      }
+
+      if (req.method === "GET" && pathname === "/api/v1/roles") {
+        return sendJson(res, 200, { roles: store.getRoles() });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/hooks/agy") {
+        const body = (await readJsonBody(req)) as AgyHookPayload;
+        const { event, agent } = store.ingestAgyHook(body, "agy_hook");
+        broadcast({ type: "event", data: event, agent });
+        return sendJson(res, 202, { accepted: true, eventId: event.eventId, mappedState: agent.state });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/tasks") {
+        const body = (await readJsonBody(req)) as DispatchTaskInput;
+        const { task, deduplicated } = orchestrator.dispatchTask(body);
+        return sendJson(res, deduplicated ? 200 : 201, { task, deduplicated });
+      }
+
+      const cancelMatch = pathname.match(/^\/api\/v1\/tasks\/([^/]+)\/cancel$/);
+      if (req.method === "POST" && cancelMatch) {
+        const task = orchestrator.cancelTask(cancelMatch[1]);
+        if (!task) return sendJson(res, 404, { error: "Task not found" });
+        return sendJson(res, 200, { task });
+      }
+
+      // Optional local-only static serving of ModernOffice2DProps_v1.0
+      if (req.method === "GET" && pathname.startsWith("/assets/office-props/")) {
+        const rel = pathname.replace("/assets/office-props/", "");
+        const propsBase = path.resolve(options.workspaceRoot, "assets", "ModernOffice2DProps_v1.0");
+        const target = path.resolve(propsBase, rel);
+        if (!target.startsWith(propsBase + path.sep) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+          return sendJson(res, 404, { error: "Asset not found" });
+        }
+        const ext = path.extname(target).toLowerCase();
+        const contentType =
+          ext === ".png" ? "image/png" : ext === ".json" ? "application/json" : "application/octet-stream";
+        res.writeHead(200, { "Content-Type": contentType });
+        fs.createReadStream(target).pipe(res);
+        return;
+      }
+
+      return sendJson(res, 404, { error: "Not found" });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "INTERNAL_ERROR";
+      if (msg === "PAYLOAD_TOO_LARGE") return sendJson(res, 413, { error: msg });
+      if (msg === "INVALID_JSON") return sendJson(res, 400, { error: msg });
+      if (msg === "EMPTY_PROMPT") return sendJson(res, 422, { error: "Prompt tidak boleh kosong" });
+      if (msg.startsWith("ROLE_NOT_FOUND:")) return sendJson(res, 404, { error: msg });
+      return sendJson(res, 500, { error: msg });
+    }
+  });
+
+  const wss = new WebSocketServer({ noServer: true });
+
+  server.on("upgrade", (req, socket, head) => {
+    const urlObj = new URL(req.url ?? "/", `http://${host}:${port}`);
+    if (urlObj.pathname !== "/ws/office") {
+      socket.destroy();
+      return;
+    }
+    if (!isAllowedLocalOrigin(req.headers.origin)) {
+      socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit("connection", ws, req);
+    });
+  });
+
+  wss.on("connection", (ws) => {
+    clients.add(ws);
+    ws.send(JSON.stringify({ type: "snapshot", data: store.getSnapshot() }));
+    ws.on("close", () => clients.delete(ws));
+  });
+
+  const close = () =>
+    new Promise<void>((resolve) => {
+      orchestrator.shutdownAll();
+      store.dispose();
+      for (const ws of clients) ws.close();
+      wss.close(() => {
+        server.close(() => resolve());
+      });
+    });
+
+  return { server, wss, store, orchestrator, close };
+}

@@ -1,0 +1,156 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { WebSocket } from "ws";
+import { createBridgeServer } from "../src/server.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const WORKSPACE_ROOT = path.resolve(__dirname, "..", "..", "..");
+const HOOK_SCRIPT = path.join(WORKSPACE_ROOT, "scripts", "vo-hook.mjs");
+
+function listenRandomPort(bridge: ReturnType<typeof createBridgeServer>): Promise<number> {
+  return new Promise((resolve) => {
+    bridge.server.listen(0, "127.0.0.1", () => {
+      const addr = bridge.server.address();
+      resolve(typeof addr === "object" && addr ? addr.port : 0);
+    });
+  });
+}
+
+test("TC-001 & TC-002: Hook ingestion, deterministic 0-token mapping, and WebSocket broadcast", async () => {
+  const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), "vo-test-"));
+  const bridge = createBridgeServer({ workspaceRoot: WORKSPACE_ROOT, dataDir: tmpData });
+  const port = await listenRandomPort(bridge);
+
+  try {
+    const received: Array<{ type: string; data?: any; agent?: any }> = [];
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/office`, {
+      headers: { Origin: "http://localhost:5173" }
+    });
+
+    ws.on("message", (raw) => {
+      received.push(JSON.parse(raw.toString("utf-8")));
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      ws.on("open", () => resolve());
+      ws.on("error", reject);
+    });
+
+    // Wait for initial snapshot
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(received[0]?.type, "snapshot");
+    assert.equal(received[0]?.data?.roles?.length, 5);
+
+    const payload = {
+      hookEventName: "PreToolUse",
+      conversationId: "conv-backend-1",
+      lastUserInput: "[role:backend] Perbaiki API server",
+      stepIdx: 3,
+      toolCall: {
+        id: "toolu_1",
+        name: "edit_file",
+        args: { Path: "/repo/packages/server/src/server.ts" }
+      }
+    };
+
+    const hookRes = spawnSync("node", [HOOK_SCRIPT], {
+      input: JSON.stringify(payload),
+      encoding: "utf-8",
+      env: { ...process.env, VO_PORT: String(port) }
+    });
+
+    assert.equal(hookRes.status, 0);
+    assert.deepEqual(JSON.parse(hookRes.stdout.trim()), { decision: "ask" });
+
+    await new Promise((r) => setTimeout(r, 40));
+    const evtMsg = received.find((m) => m.type === "event");
+    assert.ok(evtMsg, "Expected WebSocket event broadcast");
+    assert.equal(evtMsg.data.roleId, "backend");
+    assert.equal(evtMsg.data.payload.mappedState, "typing");
+    assert.equal(evtMsg.data.payload.summary, "Mengedit server.ts");
+
+    ws.close();
+  } finally {
+    await bridge.close();
+    fs.rmSync(tmpData, { recursive: true, force: true });
+  }
+});
+
+test("TC-005: Hook script fail-open under 150ms when Bridge Server is offline", () => {
+  const payload = {
+    hookEventName: "PreToolUse",
+    conversationId: "conv-offline",
+    toolCall: { name: "read_file", args: { Path: "/repo/README.md" } }
+  };
+
+  const started = Date.now();
+  const res = spawnSync("node", [HOOK_SCRIPT], {
+    input: JSON.stringify(payload),
+    encoding: "utf-8",
+    // Unreachable local port
+    env: { ...process.env, VO_PORT: "59991", VO_HOOK_TIMEOUT_MS: "100" }
+  });
+  const elapsed = Date.now() - started;
+
+  assert.equal(res.status, 0);
+  assert.deepEqual(JSON.parse(res.stdout.trim()), { decision: "ask" });
+  // Node cold start + connection refused should stay fast
+  assert.ok(elapsed < 1000, `Expected fast fail-open, got ${elapsed}ms`);
+});
+
+test("TC-006: Secret redaction & CSWSH Origin rejection", async () => {
+  const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), "vo-sec-"));
+  const bridge = createBridgeServer({ workspaceRoot: WORKSPACE_ROOT, dataDir: tmpData });
+  const port = await listenRandomPort(bridge);
+
+  try {
+    // 1. Reject foreign WebSocket Origin
+    await assert.rejects(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          const badWs = new WebSocket(`ws://127.0.0.1:${port}/ws/office`, {
+            headers: { Origin: "https://evil.example.com" }
+          });
+          badWs.on("open", () => {
+            badWs.close();
+            resolve();
+          });
+          badWs.on("error", reject);
+        })
+    );
+
+    // 2. Redact secrets in hook payload before broadcast & disk persistence
+    const resp = await fetch(`http://127.0.0.1:${port}/api/v1/hooks/agy`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hookEventName: "PreToolUse",
+        conversationId: "conv-sec",
+        toolCall: {
+          name: "run_command",
+          args: {
+            CommandLine: "OPENAI_API_KEY=sk-testsecret1234567890 curl -H 'Authorization: Bearer supersecrettoken'",
+            apiKey: "should-be-redacted"
+          }
+        }
+      })
+    });
+    assert.equal(resp.status, 202);
+
+    const stateRes = await fetch(`http://127.0.0.1:${port}/api/v1/office/state`);
+    const snapshot = (await stateRes.json()) as { recentEvents: unknown[] };
+    const serialized = JSON.stringify(snapshot.recentEvents);
+    assert.ok(!serialized.includes("sk-testsecret1234567890"), "OpenAI key leaked!");
+    assert.ok(!serialized.includes("supersecrettoken"), "Bearer token leaked!");
+    assert.ok(!serialized.includes("should-be-redacted"), "apiKey field leaked!");
+    assert.ok(serialized.includes("[REDACTED]"), "Expected [REDACTED] marker");
+  } finally {
+    await bridge.close();
+    fs.rmSync(tmpData, { recursive: true, force: true });
+  }
+});

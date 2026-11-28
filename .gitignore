@@ -1,0 +1,10 @@
+.DS_Store
+.env
+.env.*
+*.log
+__pycache__/
+*.pyc
+node_modules/
+dist/
+.vo-data/
+assets/ModernOffice2DProps_v1.0/

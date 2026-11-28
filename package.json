@@ -1,0 +1,20 @@
+{
+  "name": "virtual-office-ai",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/shared",
+    "packages/server"
+  ],
+  "scripts": {
+    "typecheck": "tsc -b packages/shared packages/server",
+    "dev:server": "npm --workspace @vo/server run dev",
+    "test:m1": "npm --workspace @vo/server run test"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.8.0"
+  }
+}
