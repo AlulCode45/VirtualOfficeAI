@@ -4,6 +4,8 @@ Realtime 2D **Pixel Art Virtual Office** & **Role-Based Multi-Agent Orchestrator
 
 Pantau pekerjaan agent AI (`Owner`, `Project Manager`, `Frontend`, `Backend`, `QA`, plus custom role yang kamu rekrut sendiri) secara langsung di ruang kantor 2D fullscreen yang hidup — dengan **0 token tambahan** pada Observer Mode.
 
+> **Panduan Lengkap Pengguna**: Baca [**`docs/USER_GUIDE.md`**](docs/USER_GUIDE.md) untuk tutorial langkah demi langkah, daftar kontrol HUD, cara melatih SOP, Team Mission, Session Replay, custom MP3, dan troubleshooting.
+
 ---
 
 ## Fitur Utama (v0.4)
