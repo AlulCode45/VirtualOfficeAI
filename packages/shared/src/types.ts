@@ -81,12 +81,20 @@ export interface OfficeEvent {
 
 export type TaskStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 
+export interface TaskLogEntry {
+  ts: string;
+  kind: "route" | "info" | "tool" | "stderr" | "error";
+  text: string;
+}
+
 export interface TaskRun {
   taskId: string;
   clientRequestId: string;
   roleId: string;
   conversationId: string | null;
   prompt: string;
+  routingReason?: string | null;
+  extraDirs?: string[];
   model: string;
   effort: EffortLevel;
   status: TaskStatus;
@@ -95,6 +103,7 @@ export interface TaskRun {
   finishedAt: string | null;
   summary: string | null;
   outputLog?: string | null;
+  logs?: TaskLogEntry[];
   filesTouched?: string[];
   errorMessage: string | null;
   totalTokens?: number | null;
@@ -105,6 +114,8 @@ export interface MissionStep {
   title: string;
   prompt: string;
   effort?: EffortLevel;
+  routingReason?: string;
+  extraDirs?: string[];
 }
 
 export interface AgyHookPayload {

@@ -6,6 +6,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
+import { analyzeAndRoutePrompt } from "@vo/shared";
 import { createBridgeServer } from "../src/server.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -250,6 +251,68 @@ test("v0.4: Multi-CLI hook adapters (claude/codex) and Session Replay API", asyn
     const evRes = await fetch(`http://127.0.0.1:${port}/api/v1/replay/events?date=${daysData.days[0].date}`);
     const evData = (await evRes.json()) as { events: unknown[] };
     assert.ok(evData.events.length >= 2);
+  } finally {
+    await bridge.close();
+    fs.rmSync(tmpData, { recursive: true, force: true });
+  }
+});
+
+test("v0.6: 0-token Smart Router and live task log attachment from hooks", async () => {
+  const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), "vo-v06-"));
+  const bridge = createBridgeServer({ workspaceRoot: WORKSPACE_ROOT, dataDir: tmpData });
+  const port = await listenRandomPort(bridge);
+
+  try {
+    const roles = bridge.store.getRoles();
+
+    // 1. Analysis prompt with external path routes to 1 focused role (pm)
+    const analysisPlan = analyzeAndRoutePrompt("Analisa project /Project/kuratorku secara menyeluruh", roles, "medium");
+    assert.equal(analysisPlan.intent, "analysis");
+    assert.equal(analysisPlan.steps.length, 1);
+    assert.equal(analysisPlan.steps[0].roleId, "pm");
+    assert.ok(analysisPlan.detectedPaths.includes("/Project/kuratorku"));
+    assert.ok(analysisPlan.routingReason.length > 10);
+
+    // 2. Fullstack prompt routes to 4 sequential roles
+    const fullPlan = analyzeAndRoutePrompt("Buat aplikasi fullstack frontend dan backend dengan database", roles, "medium");
+    assert.equal(fullPlan.steps.length, 4);
+    assert.deepEqual(
+      fullPlan.steps.map((s) => s.roleId),
+      ["pm", "backend", "frontend", "qa"]
+    );
+
+    // 3. Hook attaches live tool log to active TaskRun
+    const taskId = "task-v06-test";
+    bridge.store.upsertTask({
+      taskId,
+      roleId: "pm",
+      prompt: "Analisa project /Project/kuratorku",
+      effort: "medium",
+      status: "running",
+      conversationId: "conv-v06-test",
+      outputLog: "",
+      errorMessage: null,
+      routingReason: analysisPlan.routingReason,
+      extraDirs: analysisPlan.detectedPaths,
+      logs: [],
+      createdAt: new Date().toISOString(),
+      startedAt: new Date().toISOString(),
+      finishedAt: null
+    });
+
+    const hookRes = await fetch(`http://127.0.0.1:${port}/api/v1/hooks/agy`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hookEventName: "PostToolUse",
+        conversationId: "conv-v06-test",
+        toolCall: { name: "read_file", args: { Path: "/Project/kuratorku/package.json" } }
+      })
+    });
+    assert.equal(hookRes.status, 202);
+
+    const updated = bridge.store.getTask(taskId);
+    assert.ok(updated?.logs?.some((l) => l.kind === "tool" && l.text.includes("package.json")));
   } finally {
     await bridge.close();
     fs.rmSync(tmpData, { recursive: true, force: true });

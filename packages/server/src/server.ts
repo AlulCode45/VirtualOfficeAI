@@ -2,7 +2,14 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { WebSocketServer, WebSocket } from "ws";
-import { normalizeCliHookPayload, type AgyHookPayload, type MissionStep, type RoleProfile } from "@vo/shared";
+import {
+  analyzeAndRoutePrompt,
+  normalizeCliHookPayload,
+  type AgyHookPayload,
+  type EffortLevel,
+  type MissionStep,
+  type RoleProfile
+} from "@vo/shared";
 import { OfficeStore } from "./store.js";
 import { TaskOrchestrator, type DispatchTaskInput } from "./orchestrator.js";
 
@@ -299,6 +306,21 @@ export function createBridgeServer(options: BridgeServerOptions) {
         return sendJson(res, 200, { goal, steps, tokenCost: 0 });
       }
 
+      if (req.method === "POST" && pathname === "/api/v1/dispatch/smart") {
+        const body = (await readJsonBody(req)) as { prompt?: string; effort?: EffortLevel };
+        const prompt = (body.prompt ?? "").trim();
+        if (!prompt) return sendJson(res, 422, { error: "Prompt tidak boleh kosong" });
+        const decision = analyzeAndRoutePrompt(prompt, store.getRoles(), body.effort ?? "low");
+        const dispatched = orchestrator.executeMissionSequential(decision.steps);
+        return sendJson(res, 201, {
+          intent: decision.intent,
+          routingReason: decision.routingReason,
+          detectedPaths: decision.detectedPaths,
+          steps: decision.steps,
+          dispatched
+        });
+      }
+
       if (req.method === "POST" && pathname === "/api/v1/missions/execute") {
         const body = (await readJsonBody(req)) as { steps?: MissionStep[] };
         const steps = Array.isArray(body.steps) ? body.steps : [];
@@ -353,8 +375,11 @@ export function createBridgeServer(options: BridgeServerOptions) {
         const cli = hookMatch[1];
         const rawBody = (await readJsonBody(req)) as Record<string, unknown>;
         const normalized = normalizeCliHookPayload(cli, rawBody);
-        const { event, agent } = store.ingestAgyHook(normalized, "agy_hook");
+        const { event, agent, updatedTask } = store.ingestAgyHook(normalized, "agy_hook");
         broadcast({ type: "event", data: event, agent });
+        if (updatedTask) {
+          broadcast({ type: "task_updated", data: updatedTask });
+        }
         return sendJson(res, 202, {
           accepted: true,
           cli,

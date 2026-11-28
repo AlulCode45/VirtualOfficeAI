@@ -1268,3 +1268,57 @@ input[type="color"] {
   font-size: 12px;
   font-weight: 600;
 }
+
+.routing-reason-box {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(37, 99, 235, 0.15);
+  border: 1px solid rgba(96, 165, 250, 0.35);
+  color: #bfdbfe;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.exec-log-box {
+  border-radius: 10px;
+  background: #060a12;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  overflow: hidden;
+}
+
+.exec-log-head {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+  padding: 5px 10px;
+  background: rgba(30, 41, 59, 0.75);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.exec-log-lines {
+  max-height: 150px;
+  overflow-y: auto;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.exec-log-line {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  line-height: 1.4;
+}
+
+.log-ts { color: #64748b; flex-shrink: 0; }
+.log-tag { font-weight: 800; flex-shrink: 0; min-width: 44px; }
+.log-txt { color: #cbd5e1; word-break: break-word; }
+.log-route .log-tag { color: #93c5fd; }
+.log-info .log-tag { color: #5eead4; }
+.log-tool .log-tag { color: #fcd34d; }
+.log-stderr .log-tag { color: #fdba74; }
+.log-error .log-tag, .log-error .log-txt { color: #fca5a5; }

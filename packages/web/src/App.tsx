@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import type {
   AgentRuntimeState,
   EffortLevel,
-  MissionStep,
   OfficeEvent,
   OfficeSnapshot,
   RoleProfile,
@@ -25,8 +24,8 @@ export const App: React.FC = () => {
   const [events, setEvents] = useState<OfficeEvent[]>([]);
   const [tasks, setTasks] = useState<TaskRun[]>([]);
 
-  // Unified UX: 1 target mode ("team" = sequential PM->BE->FE->QA, or specific roleId)
-  const [targetMode, setTargetMode] = useState<string>("team");
+  // Unified UX: 1 target mode ("auto" = smart analyze & assign, or specific roleId)
+  const [targetMode, setTargetMode] = useState<string>("auto");
   const [showTimeline, setShowTimeline] = useState<boolean>(false);
   const [showAudio, setShowAudio] = useState(false);
   const [showHire, setShowHire] = useState(false);
@@ -212,24 +211,20 @@ export const App: React.FC = () => {
     if (!text || sending) return;
     setSending(true);
     try {
-      if (targetMode === "team") {
-        // Sequential pipeline: PM -> Backend -> Frontend -> QA (1 step at a time, zero race condition!)
-        const planRes = await fetch("/api/v1/missions/plan", {
+      if (targetMode === "auto") {
+        // Stage 1->2->3->4: Smart analyze prompt -> assign exact right role(s) -> execute with live logs -> output
+        const res = await fetch("/api/v1/dispatch/smart", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ goal: text })
+          body: JSON.stringify({ prompt: text, effort })
         });
-        const planData = (await planRes.json()) as { steps?: MissionStep[] };
-        const steps = (planData.steps ?? []).map((s) => ({ ...s, effort }));
-        const execRes = await fetch("/api/v1/missions/execute", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ steps })
-        });
-        if (execRes.ok) {
+        const data = (await res.json()) as { routingReason?: string; error?: string };
+        if (res.ok) {
           setPrompt("");
           setShowTimeline(true);
-          triggerToast("Misi Tim Urut dimulai: PM → Backend → Frontend → QA");
+          triggerToast(data.routingReason || "Tugas dianalisis & dijalankan!");
+        } else {
+          triggerToast(data.error || "Gagal menjalankan perintah");
         }
       } else {
         const res = await fetch("/api/v1/tasks", {
@@ -274,7 +269,7 @@ export const App: React.FC = () => {
         roles={roles}
         agents={agents}
         taskCounts={taskCounts}
-        selectedRoleId={targetMode === "team" ? null : targetMode}
+        selectedRoleId={targetMode === "auto" ? null : targetMode}
         followRoleId={followRoleId}
         serverRackOpen={showTimeline}
         reducedMotion={reducedMotion}
@@ -479,11 +474,11 @@ export const App: React.FC = () => {
         <div className="cmd-target-row">
           <button
             type="button"
-            className={`target-chip ${targetMode === "team" ? "active" : ""}`}
-            onClick={() => setTargetMode("team")}
-            title="Jalankan urut otomatis: PM → Backend → Frontend → QA"
+            className={`target-chip ${targetMode === "auto" ? "active" : ""}`}
+            onClick={() => setTargetMode("auto")}
+            title="Analisis prompt otomatis -> pilih role paling tepat -> tampilkan live log & output"
           >
-            &#9733; Tim Urut (PM&rarr;BE&rarr;FE&rarr;QA)
+            &#9889; Auto-Assign
           </button>
           {roles.map((r) => {
             const ag = agents.find((a) => a.roleId === r.roleId);
@@ -502,7 +497,7 @@ export const App: React.FC = () => {
               </button>
             );
           })}
-          {targetMode !== "team" && (
+          {targetMode !== "auto" && (
             <>
               <button type="button" className="target-chip chip-util" onClick={() => openRoleTrainer(targetMode)}>
                 Edit SOP
@@ -528,8 +523,8 @@ export const App: React.FC = () => {
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             placeholder={
-              targetMode === "team"
-                ? `Ketik goal proyek untuk ${workspaceName} (otomatis urut PM → BE → FE → QA)...`
+              targetMode === "auto"
+                ? `Ketik perintah (mis. "Analisa project /Project/kuratorku") — sistem otomatis assign role...`
                 : `Ketik perintah langsung ke ${targetMode.toUpperCase()}...`
             }
           />

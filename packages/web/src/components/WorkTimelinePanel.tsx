@@ -13,8 +13,6 @@ interface WorkTimelinePanelProps {
   onReplayStarted: (msg: string) => void;
 }
 
-const PIPELINE_ORDER = ["pm", "backend", "frontend", "qa"];
-
 function formatDuration(startIso: string, endIso: string | null): string {
   const start = Date.parse(startIso);
   const end = endIso ? Date.parse(endIso) : Date.now();
@@ -83,30 +81,34 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
 
   const roleMap = useMemo(() => new Map(roles.map((r) => [r.roleId, r])), [roles]);
 
-  // Compute pipeline step status for the visual stepper (PM -> Backend -> Frontend -> QA)
-  const pipelineStatus = useMemo(() => {
-    return PIPELINE_ORDER.map((rid) => {
-      const roleTasks = orderedTasks.filter((t) => t.roleId === rid);
-      const latest = roleTasks[roleTasks.length - 1];
-      const ag = agents.find((a) => a.roleId === rid);
-      const status =
-        latest?.status === "running" || (ag && ag.state !== "idle" && ag.state !== "done" && ag.state !== "error")
-          ? "running"
-          : latest?.status === "completed" || ag?.state === "done"
-            ? "done"
-            : latest?.status === "failed" || ag?.state === "error"
-              ? "failed"
-              : "idle";
-      return { roleId: rid, name: roleMap.get(rid)?.name ?? rid.toUpperCase(), status };
-    });
-  }, [orderedTasks, agents, roleMap]);
+  // 4-Stage Visual Flow: 1. Prompt -> 2. Assign Role -> 3. Eksekusi & Log -> 4. Output
+  const latestTask = orderedTasks[orderedTasks.length - 1] ?? null;
+  const stageStatuses = useMemo(() => {
+    if (!latestTask) {
+      return [
+        { label: "Prompt", status: "idle" },
+        { label: "Assign", status: "idle" },
+        { label: "Eksekusi & Log", status: "idle" },
+        { label: "Output", status: "idle" }
+      ];
+    }
+    const isRunning = latestTask.status === "running";
+    const isFailed = latestTask.status === "failed";
+    const isDone = latestTask.status === "completed";
+    return [
+      { label: "Prompt", status: "done" },
+      { label: `Assign (${latestTask.roleId.toUpperCase()})`, status: "done" },
+      { label: "Eksekusi & Log", status: isRunning ? "running" : isFailed ? "failed" : "done" },
+      { label: "Output", status: isDone ? "done" : isFailed ? "failed" : latestTask.outputLog ? "running" : "idle" }
+    ];
+  }, [latestTask]);
 
   return (
     <aside className="timeline-drawer" aria-label="Urutan Kerja & Output Tim AI">
       <div className="drawer-header">
         <div>
           <div className="drawer-title-row">
-            <strong>Urutan Kerja Tim AI</strong>
+            <strong>Alur Kerja &amp; Output AI</strong>
             <span className="ws-badge">{workspaceName}</span>
           </div>
           <div className="cmd-sub">
@@ -123,10 +125,10 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
         </div>
       </div>
 
-      {/* Visual Stepper: PM -> Backend -> Frontend -> QA */}
-      <div className="pipeline-stepper" aria-label="Alur Pengerjaan Urut">
-        {pipelineStatus.map((step, i) => (
-          <React.Fragment key={step.roleId}>
+      {/* 4-Stage Flow Bar: Prompt -> Assign -> Eksekusi & Log -> Output */}
+      <div className="pipeline-stepper" aria-label="Alur 4 Tahap">
+        {stageStatuses.map((step, i) => (
+          <React.Fragment key={step.label}>
             <div className={`step-node step-${step.status}`}>
               <span className="step-icon">
                 {step.status === "done"
@@ -137,9 +139,9 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
                       ? "!"
                       : i + 1}
               </span>
-              <span className="step-label">{step.roleId.toUpperCase()}</span>
+              <span className="step-label">{step.label}</span>
             </div>
-            {i < pipelineStatus.length - 1 && <span className="step-arrow">&rarr;</span>}
+            {i < stageStatuses.length - 1 && <span className="step-arrow">&rarr;</span>}
           </React.Fragment>
         ))}
       </div>
@@ -242,14 +244,38 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
                   )}
 
                   {isOpen && (
-                    <div style={{ marginTop: 6 }}>
+                    <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
+                      {/* Stage 2: Routing Decision */}
+                      {t.routingReason && (
+                        <div className="routing-reason-box">
+                          <strong>Analisis Assign:</strong> {t.routingReason}
+                        </div>
+                      )}
+
+                      {/* Stage 3: Live Execution Logs */}
+                      {t.logs && t.logs.length > 0 && (
+                        <div className="exec-log-box">
+                          <div className="exec-log-head">LOG EKSEKUSI ({t.logs.length})</div>
+                          <div className="exec-log-lines">
+                            {t.logs.map((entry, li) => (
+                              <div key={li} className={`exec-log-line log-${entry.kind}`}>
+                                <span className="log-ts">{entry.ts.slice(11, 19)}</span>
+                                <span className="log-tag">{entry.kind.toUpperCase()}</span>
+                                <span className="log-txt">{entry.text}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Stage 4: Clear Formatted Output */}
                       {t.outputLog ? (
                         <FormattedOutput
                           text={t.outputLog}
                           title={`Langkah #${idx + 1} — ${role?.name ?? t.roleId.toUpperCase()}`}
                         />
                       ) : t.status === "running" ? (
-                        <div className="running-indicator">Agent sedang bekerja & menyusun jawaban...</div>
+                        <div className="running-indicator">Menunggu jawaban akhir dari {role?.name ?? t.roleId.toUpperCase()}...</div>
                       ) : t.errorMessage ? (
                         <p className="feedback feedback-err">{t.errorMessage}</p>
                       ) : (

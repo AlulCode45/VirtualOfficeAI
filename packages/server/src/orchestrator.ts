@@ -1,18 +1,86 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { redactString, type EffortLevel, type MissionStep, type TaskRun } from "@vo/shared";
+import {
+  extractMentionedPaths,
+  redactString,
+  type EffortLevel,
+  type MissionStep,
+  type TaskRun
+} from "@vo/shared";
 import type { OfficeStore } from "./store.js";
 
 const __orchDir = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_APP_ROOT = path.resolve(__orchDir, "..", "..", "..");
 
+function resolveExistingDirs(rawPaths: string[]): { found: string[]; missing: string[] } {
+  const found: string[] = [];
+  const missing: string[] = [];
+  for (const raw of rawPaths) {
+    const candidates: string[] = [];
+    if (raw.startsWith("~/")) {
+      candidates.push(path.join(os.homedir(), raw.slice(2)));
+    } else {
+      candidates.push(raw);
+      // Common shortcut: user writes "/Project/kuratorku" meaning "$HOME/Project/kuratorku"
+      if (raw.startsWith("/")) {
+        candidates.push(path.join(os.homedir(), raw.slice(1)));
+      }
+    }
+    const hit = candidates.find((c) => {
+      try {
+        return fs.existsSync(c) && fs.statSync(c).isDirectory();
+      } catch {
+        return false;
+      }
+    });
+    if (hit) {
+      if (!found.includes(hit)) found.push(hit);
+    } else {
+      missing.push(raw);
+    }
+  }
+  return { found, missing };
+}
+
+function readTranscriptFallback(conversationId: string): string | null {
+  try {
+    const file = path.join(
+      os.homedir(),
+      ".gemini",
+      "antigravity-cli",
+      "brain",
+      conversationId,
+      ".system_generated",
+      "logs",
+      "transcript.jsonl"
+    );
+    if (!fs.existsSync(file)) return null;
+    const lines = fs.readFileSync(file, "utf-8").split("\n").filter(Boolean);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const entry = JSON.parse(lines[i]) as Record<string, unknown>;
+      if (typeof entry.content === "string" && entry.content.trim() && entry.source === "MODEL") {
+        return redactString(entry.content.trim()).slice(0, 8000);
+      }
+      if (typeof entry.error === "string" && entry.error.trim()) {
+        return `[Error] ${redactString(entry.error.trim())}`;
+      }
+    }
+  } catch {
+    // Non-fatal fallback
+  }
+  return null;
+}
+
 export interface DispatchTaskInput {
   clientRequestId?: string;
   roleId: string;
   prompt: string;
+  routingReason?: string;
+  extraDirs?: string[];
   conversationId?: string;
   model?: string;
   effort?: EffortLevel;
@@ -49,8 +117,33 @@ export class TaskOrchestrator {
     }
 
     const taskId = `task_${crypto.randomBytes(6).toString("hex")}`;
-    const model = input.model?.trim() || role.defaultModel || "flash";
+    const model = input.model?.trim() || role.defaultModel || "default";
     const effort = input.effort || role.defaultEffort || "low";
+
+    const mentionedPaths = input.extraDirs?.length ? input.extraDirs : extractMentionedPaths(promptText);
+    const { found: extraDirs, missing: missingDirs } = resolveExistingDirs(mentionedPaths);
+
+    const initialLogs: NonNullable<TaskRun["logs"]> = [];
+    const nowIso = new Date().toISOString();
+    initialLogs.push({
+      ts: nowIso,
+      kind: "route",
+      text: input.routingReason || `Ditugaskan langsung ke ${role.name} (${role.roleId}).`
+    });
+    if (extraDirs.length > 0) {
+      initialLogs.push({
+        ts: nowIso,
+        kind: "info",
+        text: `Menambahkan akses direktori (--add-dir): ${extraDirs.join(", ")}`
+      });
+    }
+    if (missingDirs.length > 0) {
+      initialLogs.push({
+        ts: nowIso,
+        kind: "stderr",
+        text: `Path tidak ditemukan di disk: ${missingDirs.join(", ")} (cek ejaan path folder)`
+      });
+    }
 
     const task: TaskRun = {
       taskId,
@@ -58,14 +151,17 @@ export class TaskOrchestrator {
       roleId: role.roleId,
       conversationId: input.conversationId?.trim() || null,
       prompt: redactString(promptText),
+      routingReason: input.routingReason ?? `Ditugaskan ke ${role.name}`,
+      extraDirs,
       model,
       effort,
       status: "running",
       pid: null,
-      startedAt: new Date().toISOString(),
+      startedAt: nowIso,
       finishedAt: null,
       summary: null,
       outputLog: "",
+      logs: initialLogs,
       filesTouched: [],
       errorMessage: null,
       totalTokens: null
@@ -94,6 +190,9 @@ export class TaskOrchestrator {
       "--print-timeout",
       `${role.maxTimeoutSec}s`
     ];
+    for (const dir of extraDirs) {
+      args.push("--add-dir", dir);
+    }
     if (model && model !== "auto" && model !== "default") {
       args.push("--model", model);
     }
@@ -103,6 +202,12 @@ export class TaskOrchestrator {
     if (task.conversationId) {
       args.push("--conversation", task.conversationId);
     }
+
+    this.store.appendTaskLog(
+      taskId,
+      "info",
+      `Menjalankan agy (mode: ${role.executionMode}, effort: ${effort}, cwd: ${path.basename(this.workspaceRoot)})`
+    );
 
     const startEvt = this.store.recordCustomEvent(
       role.roleId,
@@ -150,6 +255,16 @@ export class TaskOrchestrator {
         if (convId && !task.conversationId) {
           task.conversationId = convId;
           this.store.bindConversationToRole(convId, role.roleId);
+          this.store.appendTaskLog(taskId, "info", `Sesi agy aktif (conversation: ${convId.slice(0, 8)}...)`);
+          this.onBroadcast({ type: "task_updated", data: task });
+        }
+
+        if (stepObj && typeof stepObj.step_type === "string" && stepObj.step_type !== "user_input") {
+          const stState = typeof stepObj.state === "string" ? stepObj.state : "";
+          if (stepObj.step_type !== "agent_response") {
+            this.store.appendTaskLog(taskId, "tool", `Step #${stepObj.step_index ?? "?"}: ${stepObj.step_type} (${stState})`);
+            this.onBroadcast({ type: "task_updated", data: task });
+          }
         }
 
         if (stepObj && typeof stepObj.text_delta === "string" && stepObj.text_delta) {
@@ -164,9 +279,10 @@ export class TaskOrchestrator {
         }
 
         if (stepObj && typeof stepObj.error === "string" && stepObj.error) {
-          const errLine = `\n[Step Error] ${redactString(stepObj.error)}\n`;
-          task.outputLog = ((task.outputLog ?? "") + errLine).slice(-8000);
-          task.errorMessage = redactString(stepObj.error).slice(0, 400);
+          const errText = redactString(stepObj.error);
+          this.store.appendTaskLog(taskId, "error", errText);
+          task.errorMessage = errText.slice(0, 400);
+          this.onBroadcast({ type: "task_updated", data: task });
         }
 
         if (resultObj && typeof resultObj.error === "string" && resultObj.error) {
@@ -212,7 +328,11 @@ export class TaskOrchestrator {
     });
 
     child.stderr?.on("data", (chunk: Buffer) => {
-      stderrText += redactString(chunk.toString("utf-8")).slice(0, 500);
+      const clean = redactString(chunk.toString("utf-8")).trim();
+      if (!clean) return;
+      stderrText += (stderrText ? "\n" : "") + clean.slice(0, 500);
+      this.store.appendTaskLog(taskId, "stderr", clean);
+      this.onBroadcast({ type: "task_updated", data: task });
     });
 
     child.on("error", (err) => {
@@ -242,8 +362,17 @@ export class TaskOrchestrator {
       if (task.status === "cancelled") return;
       task.finishedAt = new Date().toISOString();
       if (code === 0) {
+        if (!task.outputLog && task.conversationId) {
+          const fallback = readTranscriptFallback(task.conversationId);
+          if (fallback) task.outputLog = fallback;
+        }
         task.status = "completed";
-        task.summary = lastSummary || "Tugas selesai.";
+        task.summary = lastSummary || task.outputLog?.slice(0, 300) || "Tugas selesai.";
+        this.store.appendTaskLog(
+          taskId,
+          "info",
+          `Selesai (exit 0${task.totalTokens ? `, ${task.totalTokens.toLocaleString("id-ID")} token` : ""}).`
+        );
         this.store.upsertTask(task);
         const evt = this.store.recordCustomEvent(
           role.roleId,
@@ -308,6 +437,8 @@ export class TaskOrchestrator {
       const { task } = this.dispatchTask({
         roleId: st.roleId,
         prompt: `${contextPrefix}${st.prompt}`,
+        routingReason: st.routingReason,
+        extraDirs: st.extraDirs,
         effort: st.effort,
         onComplete: (doneTask) => {
           if (doneTask.status === "cancelled") return;

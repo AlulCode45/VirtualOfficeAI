@@ -243,6 +243,27 @@ export class OfficeStore {
     return undefined;
   }
 
+  public findTaskByConversationId(conversationId: string): TaskRun | undefined {
+    for (const task of this.tasks.values()) {
+      if (task.conversationId === conversationId) return task;
+    }
+    return undefined;
+  }
+
+  public appendTaskLog(
+    taskId: string,
+    kind: "route" | "info" | "tool" | "stderr" | "error",
+    text: string
+  ): TaskRun | undefined {
+    const task = this.tasks.get(taskId);
+    if (!task) return undefined;
+    const logs = task.logs ?? [];
+    logs.push({ ts: new Date().toISOString(), kind, text: text.slice(0, 500) });
+    task.logs = logs.slice(-80);
+    this.tasks.set(taskId, task);
+    return task;
+  }
+
   public upsertTask(task: TaskRun): void {
     this.tasks.set(task.taskId, task);
   }
@@ -267,7 +288,7 @@ export class OfficeStore {
     rawPayload: AgyHookPayload,
     source: OfficeEvent["source"] = "agy_hook",
     opts?: { roleId?: string; taskId?: string | null }
-  ): { event: OfficeEvent; agent: AgentRuntimeState } {
+  ): { event: OfficeEvent; agent: AgentRuntimeState; updatedTask?: TaskRun } {
     const safePayload = redactValue(rawPayload) as AgyHookPayload;
     const known = this.roles.map((r) => r.roleId);
     const roleId = this.resolveRoleId(safePayload, opts?.roleId);
@@ -348,7 +369,22 @@ export class OfficeStore {
 
     this.recordEvent(event);
     this.scheduleDoneCooldown(agentId, mapped.mappedState);
-    return { event, agent: updatedAgent };
+
+    // Attach hook activity directly into the owning TaskRun's live logs so users see every tool call!
+    let updatedTask: TaskRun | undefined;
+    const linkedTaskId =
+      opts?.taskId ??
+      (safePayload.conversationId ? this.findTaskByConversationId(safePayload.conversationId)?.taskId : undefined) ??
+      existing.currentTaskId;
+    if (linkedTaskId && source === "agy_hook") {
+      const hookKind = mapped.error ? "error" : mapped.toolName ? "tool" : "info";
+      const detail = mapped.toolName
+        ? `[${mapped.toolName}] ${mapped.summary}${mapped.error ? ` — ${mapped.error}` : ""}`
+        : mapped.summary;
+      updatedTask = this.appendTaskLog(linkedTaskId, hookKind, detail);
+    }
+
+    return { event, agent: updatedAgent, updatedTask };
   }
 
   public recordCustomEvent(

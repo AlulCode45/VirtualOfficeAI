@@ -168,11 +168,14 @@ export function mapAgyHookToOffice(
   }
 
   if (hook === "PostToolUse") {
+    const file = shortBasename(args.Path ?? args.AbsolutePath ?? args.TargetFile);
+    const cmd = typeof args.CommandLine === "string" ? args.CommandLine.slice(0, 60) : null;
+    const detail = file ? ` (${file})` : cmd ? `: ${cmd}` : "";
     if (err) {
       return {
         eventType: "agent.tool_error",
         mappedState: "error",
-        summary: `Error pada ${toolName ?? "tool"}`,
+        summary: `Error pada ${toolName ?? "tool"}${detail}`,
         targetRoleId: null,
         toolName,
         error: err
@@ -181,7 +184,7 @@ export function mapAgyHookToOffice(
     return {
       eventType: "agent.tool_finished",
       mappedState: "thinking",
-      summary: toolName ? `Selesai ${toolName}` : "Langkah selesai",
+      summary: toolName ? `Selesai ${toolName}${detail}` : "Langkah selesai",
       targetRoleId: null,
       toolName,
       error: null
