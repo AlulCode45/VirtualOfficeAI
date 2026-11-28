@@ -39,6 +39,7 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
 }) => {
   const [tab, setTab] = useState<"timeline" | "log" | "replay">("timeline");
   const [expandedGroupId, setExpandedGroupId] = useState<string | null>(null);
+  const [expandedFeedGroupId, setExpandedFeedGroupId] = useState<string | null>(null);
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replyingTaskId, setReplyingTaskId] = useState<string | null>(null);
@@ -157,6 +158,11 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
     [tasks]
   );
 
+  const totalFeedCount = useMemo(() => {
+    const taskLogCount = orderedTasks.reduce((sum, t) => sum + 1 + (t.logs?.length ?? 0), 0);
+    return taskLogCount + events.filter((e) => !e.taskId).length;
+  }, [orderedTasks, events]);
+
   const roleMap = useMemo(() => new Map(roles.map((r) => [r.roleId, r])), [roles]);
 
   // 4-Stage Visual Flow: 1. Prompt -> 2. Assign Role -> 3. Eksekusi & Log -> 4. Output
@@ -257,7 +263,7 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
           className={`srv-chip ${tab === "log" ? "active" : ""}`}
           onClick={() => setTab("log")}
         >
-          2. LIVE FEED ({events.length})
+          2. LIVE FEED ({totalFeedCount})
         </button>
         <button
           type="button"
@@ -576,22 +582,134 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
 
         {tab === "log" && (
           <div className="feed-list">
-            {events.length === 0 ? (
-              <p className="empty-state">Belum ada event realtime.</p>
+            {taskGroups.length === 0 && events.length === 0 ? (
+              <p className="empty-state">Belum ada log chat atau aktivitas realtime.</p>
             ) : (
-              events
-                .slice()
-                .reverse()
-                .slice(0, 40)
-                .map((ev) => (
-                  <div key={ev.eventId} className="feed-item">
-                    <div className="feed-meta">
-                      <span className="feed-role">{ev.roleId.toUpperCase()}</span>
-                      <span className="feed-time">{ev.timestamp.slice(11, 19)}</span>
+              <>
+                {taskGroups.map((group) => {
+                  const feedOpen = (expandedFeedGroupId ?? activeOrLatestGroupId) === group.groupId;
+                  const entries = group.tasks.flatMap((t) => {
+                    const roleTag = t.roleId.toUpperCase();
+                    const list: Array<{ key: string; ts: string; role: string; kind: string; text: string }> = [
+                      {
+                        key: `${t.taskId}-prompt`,
+                        ts: t.startedAt.slice(11, 19),
+                        role: "USER → " + roleTag,
+                        kind: "route",
+                        text: t.prompt
+                      }
+                    ];
+                    (t.logs ?? []).forEach((l, li) => {
+                      list.push({
+                        key: `${t.taskId}-log-${li}`,
+                        ts: l.ts.slice(11, 19),
+                        role: roleTag,
+                        kind: l.kind,
+                        text: l.text
+                      });
+                    });
+                    if (t.summary && t.status !== "running") {
+                      list.push({
+                        key: `${t.taskId}-summary`,
+                        ts: (t.finishedAt || t.startedAt).slice(11, 19),
+                        role: roleTag,
+                        kind: t.status === "failed" ? "error" : "info",
+                        text: `Ringkasan: ${t.summary}`
+                      });
+                    }
+                    return list;
+                  });
+                  return (
+                    <div key={`feed-${group.groupId}`} className={`pm-group-card pm-group-${group.status}`}>
+                      <div
+                        className="pm-group-head"
+                        onClick={() => setExpandedFeedGroupId(feedOpen ? "" : group.groupId)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") setExpandedFeedGroupId(feedOpen ? "" : group.groupId);
+                        }}
+                      >
+                        <div className="pm-group-left">
+                          <span className="pm-folder-icon" aria-hidden="true">📁</span>
+                          <div className="pm-group-meta">
+                            <div className="pm-group-title-row">
+                              <strong className="pm-group-title">{group.title}</strong>
+                              <span className={`srv-badge srv-st-${group.status}`}>
+                                {group.status === "waiting_input" ? "✋ butuh jawaban" : group.status}
+                              </span>
+                            </div>
+                            <div className="cmd-sub">{entries.length} log chat &amp; aktivitas</div>
+                          </div>
+                        </div>
+                        <span className={`expand-toggle-btn ${feedOpen ? "is-open" : ""}`} aria-hidden="true">
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                            <polyline points="6 9 12 15 18 9" />
+                          </svg>
+                        </span>
+                      </div>
+                      {feedOpen && (
+                        <div className="pm-group-body">
+                          <div className="exec-log-lines" style={{ maxHeight: 340 }}>
+                            {entries.map((entry) => (
+                              <div key={entry.key} className={`exec-log-line log-${entry.kind}`}>
+                                <span className="log-ts">{entry.ts}</span>
+                                <span className="log-tag">{entry.role}</span>
+                                <span className="log-txt">{entry.text}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    <p className="feed-summary">{ev.payload.summary}</p>
+                  );
+                })}
+
+                {events.filter((e) => !e.taskId).length > 0 && (
+                  <div className="pm-group-card">
+                    <div
+                      className="pm-group-head"
+                      onClick={() => setExpandedFeedGroupId(expandedFeedGroupId === "__observer__" ? "" : "__observer__")}
+                      role="button"
+                      tabIndex={0}
+                    >
+                      <div className="pm-group-left">
+                        <span className="pm-folder-icon" aria-hidden="true">🖥</span>
+                        <div className="pm-group-meta">
+                          <strong className="pm-group-title">Aktivitas Terminal / Observer</strong>
+                          <div className="cmd-sub">{events.filter((e) => !e.taskId).length} event CLI</div>
+                        </div>
+                      </div>
+                      <span
+                        className={`expand-toggle-btn ${expandedFeedGroupId === "__observer__" ? "is-open" : ""}`}
+                        aria-hidden="true"
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                          <polyline points="6 9 12 15 18 9" />
+                        </svg>
+                      </span>
+                    </div>
+                    {expandedFeedGroupId === "__observer__" && (
+                      <div className="pm-group-body">
+                        {events
+                          .filter((e) => !e.taskId)
+                          .slice()
+                          .reverse()
+                          .slice(0, 40)
+                          .map((ev) => (
+                            <div key={ev.eventId} className="feed-item">
+                              <div className="feed-meta">
+                                <span className="feed-role">{ev.roleId.toUpperCase()}</span>
+                                <span className="feed-time">{ev.timestamp.slice(11, 19)}</span>
+                              </div>
+                              <p className="feed-summary">{ev.payload.summary}</p>
+                            </div>
+                          ))}
+                      </div>
+                    )}
                   </div>
-                ))
+                )}
+              </>
             )}
           </div>
         )}

@@ -41,6 +41,18 @@ if (wsIdx !== -1 && argv[wsIdx + 1]) {
       stdio: "inherit"
     });
   }
+  // Keep target project's git status clean by adding .vo-data/ to local .git/info/exclude
+  const gitExclude = path.join(workspaceRoot, ".git", "info", "exclude");
+  if (fs.existsSync(gitExclude)) {
+    try {
+      const content = fs.readFileSync(gitExclude, "utf-8");
+      if (!content.includes(".vo-data")) {
+        fs.appendFileSync(gitExclude, "\n# Virtual Office AI local SQLite & logs\n.vo-data/\n", "utf-8");
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
 }
 
 const env = { ...process.env, VO_WORKSPACE_ROOT: workspaceRoot };
