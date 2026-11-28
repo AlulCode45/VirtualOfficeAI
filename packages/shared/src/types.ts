@@ -79,7 +79,7 @@ export interface OfficeEvent {
   payload: OfficeEventPayload;
 }
 
-export type TaskStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+export type TaskStatus = "queued" | "running" | "waiting_input" | "completed" | "failed" | "cancelled";
 
 export interface TaskLogEntry {
   ts: string;
@@ -104,6 +104,9 @@ export interface TaskRun {
   summary: string | null;
   outputLog?: string | null;
   logs?: TaskLogEntry[];
+  pendingQuestion?: string | null;
+  quickReplies?: string[];
+  pendingNextSteps?: number;
   filesTouched?: string[];
   errorMessage: string | null;
   totalTokens?: number | null;

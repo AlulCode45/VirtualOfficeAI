@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   analyzeAndRoutePrompt,
+  detectAgentQuestion,
   extractMentionedPaths,
   redactString,
   type EffortLevel,
@@ -150,6 +151,7 @@ export class TaskOrchestrator {
   private readonly store: OfficeStore;
   private readonly onBroadcast: (msg: unknown) => void;
   private readonly activeProcesses = new Map<string, ChildProcess>();
+  private readonly pausedPipelines = new Map<string, { steps: MissionStep[]; nextIndex: number }>();
   private cachedModels: { at: number; models: ModelOption[] } | null = null;
 
   constructor(workspaceRoot: string, store: OfficeStore, onBroadcast: (msg: unknown) => void) {
@@ -478,22 +480,44 @@ export class TaskOrchestrator {
           const fallback = readTranscriptFallback(task.conversationId);
           if (fallback) task.outputLog = fallback;
         }
-        task.status = "completed";
-        task.summary = lastSummary || task.outputLog?.slice(0, 300) || "Tugas selesai.";
-        this.store.appendTaskLog(
-          taskId,
-          "info",
-          `Selesai (exit 0${task.totalTokens ? `, ${task.totalTokens.toLocaleString("id-ID")} token` : ""}).`
-        );
-        this.store.upsertTask(task);
-        const evt = this.store.recordCustomEvent(
-          role.roleId,
-          "orchestrator.task_completed",
-          "done",
-          "Tugas selesai!",
-          { source: "orchestrator", taskId, conversationId: task.conversationId }
-        );
-        this.onBroadcast({ type: "event", data: evt.event, agent: evt.agent });
+        const detected = detectAgentQuestion(task.outputLog ?? "");
+        const usedAskTool = (task.logs ?? []).some((l) => /ask_question|notify_user/i.test(l.text));
+
+        if (detected.isQuestion || usedAskTool) {
+          task.status = "waiting_input";
+          task.pendingQuestion = detected.question || "Agent membutuhkan jawaban atau konfirmasi darimu.";
+          task.quickReplies = detected.quickReplies;
+          task.summary = `✋ Menunggu jawabanmu: ${task.pendingQuestion.slice(0, 220)}`;
+          this.store.appendTaskLog(taskId, "route", `✋ Agent menunggu jawaban user: ${task.pendingQuestion.slice(0, 160)}`);
+          this.store.upsertTask(task);
+          const evt = this.store.recordCustomEvent(
+            role.roleId,
+            "orchestrator.waiting_input",
+            "waiting_approval",
+            "✋ Butuh jawabanmu...",
+            { source: "orchestrator", taskId, conversationId: task.conversationId }
+          );
+          this.onBroadcast({ type: "event", data: evt.event, agent: evt.agent });
+        } else {
+          task.status = "completed";
+          task.pendingQuestion = null;
+          task.quickReplies = [];
+          task.summary = lastSummary || task.outputLog?.slice(0, 300) || "Tugas selesai.";
+          this.store.appendTaskLog(
+            taskId,
+            "info",
+            `Selesai (exit 0${task.totalTokens ? `, ${task.totalTokens.toLocaleString("id-ID")} token` : ""}).`
+          );
+          this.store.upsertTask(task);
+          const evt = this.store.recordCustomEvent(
+            role.roleId,
+            "orchestrator.task_completed",
+            "done",
+            "Tugas selesai!",
+            { source: "orchestrator", taskId, conversationId: task.conversationId }
+          );
+          this.onBroadcast({ type: "event", data: evt.event, agent: evt.agent });
+        }
       } else {
         task.status = "failed";
         task.errorMessage = stderrText || `agy exited with code ${code}`;
@@ -554,6 +578,20 @@ export class TaskOrchestrator {
         effort: st.effort,
         onComplete: (doneTask) => {
           if (doneTask.status === "cancelled") return;
+          // Pause pipeline automatically when the agent is waiting for user input!
+          if (doneTask.status === "waiting_input" && idx + 1 < validSteps.length) {
+            this.pausedPipelines.set(doneTask.taskId, { steps: validSteps, nextIndex: idx + 1 });
+            doneTask.pendingNextSteps = validSteps.length - (idx + 1);
+            this.store.appendTaskLog(
+              doneTask.taskId,
+              "info",
+              `⏸ Pipeline dijeda (${doneTask.pendingNextSteps} langkah berikutnya menunggu jawabanmu).`
+            );
+            this.store.upsertTask(doneTask);
+            this.onBroadcast({ type: "task_updated", data: doneTask });
+            return;
+          }
+          if (doneTask.status !== "completed") return;
           const nextSummary = doneTask.summary || doneTask.outputLog?.slice(0, 600) || "";
           const t = setTimeout(() => runAt(idx + 1, nextSummary), 1500);
           t.unref();
@@ -564,6 +602,73 @@ export class TaskOrchestrator {
 
     runAt(0, "");
     return firstTasks;
+  }
+
+  /**
+   * Resumes an agent's conversation (`agy --conversation <id>`) with the user's answer
+   * and automatically continues any paused downstream pipeline steps once finished.
+   */
+  public replyToTask(
+    originalTaskId: string,
+    replyText: string
+  ): { task: TaskRun; resumedPipelineSteps: number } {
+    const original = this.store.getTask(originalTaskId);
+    if (!original) {
+      throw new Error(`TASK_NOT_FOUND:${originalTaskId}`);
+    }
+    const cleanReply = replyText.trim();
+    if (!cleanReply) {
+      throw new Error("EMPTY_REPLY");
+    }
+
+    // Mark original task as answered/completed
+    const paused = this.pausedPipelines.get(originalTaskId);
+    this.pausedPipelines.delete(originalTaskId);
+    original.status = "completed";
+    original.pendingQuestion = null;
+    original.quickReplies = [];
+    original.pendingNextSteps = 0;
+    this.store.appendTaskLog(originalTaskId, "info", `💬 User membalas: ${cleanReply.slice(0, 200)}`);
+    this.store.upsertTask(original);
+    this.onBroadcast({ type: "task_updated", data: original });
+
+    const followUpPrompt = original.conversationId
+      ? cleanReply
+      : `Melanjutkan diskusi sebelumnya.\nRingkasan output sebelumnya:\n${(original.outputLog ?? "").slice(-800)}\n\nJawaban / arahan user:\n${cleanReply}`;
+
+    const remainingSteps = paused ? paused.steps.slice(paused.nextIndex) : [];
+
+    const { task: resumedTask } = this.dispatchTask({
+      roleId: original.roleId,
+      conversationId: original.conversationId ?? undefined,
+      prompt: followUpPrompt,
+      routingReason: `💬 Melanjutkan sesi ${original.roleId.toUpperCase()} dengan jawaban user`,
+      extraDirs: original.extraDirs,
+      model: original.model,
+      effort: original.effort,
+      onComplete: (doneTask) => {
+        if (remainingSteps.length === 0 || doneTask.status === "cancelled") return;
+        if (doneTask.status === "waiting_input") {
+          this.pausedPipelines.set(doneTask.taskId, { steps: remainingSteps, nextIndex: 0 });
+          doneTask.pendingNextSteps = remainingSteps.length;
+          this.store.upsertTask(doneTask);
+          this.onBroadcast({ type: "task_updated", data: doneTask });
+          return;
+        }
+        if (doneTask.status === "completed") {
+          const prevSummary = doneTask.summary || doneTask.outputLog?.slice(0, 600) || "";
+          const nextWithContext: MissionStep[] = remainingSteps.map((st, i) =>
+            i === 0
+              ? { ...st, prompt: `Ringkasan langkah sebelumnya (${doneTask.roleId}):\n${prevSummary}\n\n${st.prompt}` }
+              : st
+          );
+          const t = setTimeout(() => this.executeMissionSequential(nextWithContext), 1500);
+          t.unref();
+        }
+      }
+    });
+
+    return { task: resumedTask, resumedPipelineSteps: remainingSteps.length };
   }
 
   /**

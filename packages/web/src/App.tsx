@@ -181,6 +181,7 @@ export const App: React.FC = () => {
 
   const activeCount = useMemo(() => agents.filter((a) => a.state !== "idle").length, [agents]);
   const runningTaskCount = useMemo(() => tasks.filter((t) => t.status === "running").length, [tasks]);
+  const waitingTasks = useMemo(() => tasks.filter((t) => t.status === "waiting_input"), [tasks]);
   const taskCounts = useMemo(
     () => ({
       queued: tasks.filter((t) => t.status === "queued").length,
@@ -265,6 +266,19 @@ export const App: React.FC = () => {
 
   const handleCancelTask = async (taskId: string) => {
     await fetch(`/api/v1/tasks/${taskId}/cancel`, { method: "POST" });
+  };
+
+  const handleReplyTask = async (taskId: string, reply: string) => {
+    const res = await fetch(`/api/v1/tasks/${encodeURIComponent(taskId)}/reply`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reply })
+    });
+    if (res.ok) {
+      triggerToast("Jawaban dikirim — melanjutkan sesi agent!");
+    } else {
+      triggerToast("Gagal mengirim jawaban ke agent");
+    }
   };
 
   const handleSimulate = async () => {
@@ -395,6 +409,7 @@ export const App: React.FC = () => {
           tasks={tasks}
           events={events}
           onCancelTask={handleCancelTask}
+          onReplyTask={handleReplyTask}
           onClose={() => setShowTimeline(false)}
           onReplayStarted={(m) => {
             setShowTimeline(false);
@@ -505,6 +520,21 @@ export const App: React.FC = () => {
             triggerToast("Model per-role berhasil diperbarui!");
           }}
         />
+      )}
+
+      {/* Floating Alert Banner when any agent is waiting for user answer */}
+      {waitingTasks.length > 0 && !showTimeline && (
+        <button
+          type="button"
+          className="waiting-banner"
+          onClick={() => setShowTimeline(true)}
+        >
+          <span>
+            ✋ <strong>{waitingTasks[0].roleId.toUpperCase()}</strong> menunggu jawabanmu
+            {waitingTasks[0].pendingQuestion ? `: "${waitingTasks[0].pendingQuestion.slice(0, 68)}"` : ""}
+          </span>
+          <span className="waiting-banner-cta">Balas &rarr;</span>
+        </button>
       )}
 
       {/* Bottom Spotlight Command Bar (As easy as agy CLI!) */}

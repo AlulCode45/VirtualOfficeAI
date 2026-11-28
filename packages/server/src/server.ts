@@ -463,6 +463,14 @@ export function createBridgeServer(options: BridgeServerOptions) {
         return sendJson(res, deduplicated ? 200 : 201, { task, deduplicated });
       }
 
+      const replyMatch = pathname.match(/^\/api\/v1\/tasks\/([^/]+)\/reply$/);
+      if (req.method === "POST" && replyMatch) {
+        const taskId = decodeURIComponent(replyMatch[1]);
+        const body = (await readJsonBody(req)) as { reply?: string };
+        const result = orchestrator.replyToTask(taskId, body.reply ?? "");
+        return sendJson(res, 201, result);
+      }
+
       const cancelMatch = pathname.match(/^\/api\/v1\/tasks\/([^/]+)\/cancel$/);
       if (req.method === "POST" && cancelMatch) {
         const task = orchestrator.cancelTask(cancelMatch[1]);

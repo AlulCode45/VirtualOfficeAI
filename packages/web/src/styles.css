@@ -1517,3 +1517,120 @@ input[type="color"] {
   border-color: rgba(56, 189, 248, 0.5);
   color: #7dd3fc;
 }
+
+/* Human-in-the-Loop (waiting_input & Inline Reply) */
+.st-border-waiting_input {
+  border-color: rgba(251, 191, 36, 0.72) !important;
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.28);
+}
+
+.srv-st-waiting_input {
+  background: rgba(251, 191, 36, 0.2) !important;
+  color: #fde68a !important;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+}
+
+.step-waiting {
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.55) !important;
+  background: rgba(251, 191, 36, 0.14) !important;
+}
+
+.reply-box {
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reply-box-urgent {
+  background: rgba(251, 191, 36, 0.1);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+}
+
+.reply-box-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: #fde68a;
+}
+
+.paused-pill {
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  color: #fcd34d;
+}
+
+.quick-reply-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.quick-reply-chip {
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  background: rgba(15, 23, 42, 0.8);
+  color: #fef3c7;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.quick-reply-chip:hover {
+  background: rgba(251, 191, 36, 0.22);
+}
+
+.reply-form {
+  display: flex;
+  gap: 6px;
+}
+
+.reply-form input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 8px;
+  color: #f8fafc;
+  padding: 7px 10px;
+  font-size: 12px;
+}
+
+.followup-area {
+  margin-top: 2px;
+}
+
+.waiting-banner {
+  position: fixed;
+  left: 50%;
+  bottom: 108px;
+  transform: translateX(-50%);
+  z-index: 35;
+  max-width: min(640px, calc(100vw - 28px));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  background: rgba(120, 53, 15, 0.94);
+  border: 1px solid rgba(251, 191, 36, 0.65);
+  color: #fef3c7;
+  font-size: 12.5px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+.waiting-banner-cta {
+  font-weight: 700;
+  color: #fde68a;
+  white-space: nowrap;
+}

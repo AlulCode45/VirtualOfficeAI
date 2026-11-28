@@ -161,3 +161,52 @@ export function analyzeAndRoutePrompt(
     steps: [{ roleId, title: "Eksekusi Tugas", prompt, effort, routingReason: reason }]
   };
 }
+
+export interface DetectedQuestion {
+  isQuestion: boolean;
+  question: string | null;
+  quickReplies: string[];
+}
+
+/**
+ * Inspects an agent's final output text to detect whether the agent is asking the user
+ * a clarifying question or waiting for confirmation before proceeding.
+ */
+export function detectAgentQuestion(outputLog: string): DetectedQuestion {
+  const clean = (outputLog || "").replace(/```[\s\S]*?```/g, "").trim();
+  if (!clean) return { isQuestion: false, question: null, quickReplies: [] };
+
+  const lines = clean
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const tailLines = lines.slice(-6);
+  const tailText = tailLines.join("\n");
+
+  const questionLine = [...tailLines].reverse().find((l) => l.endsWith("?"));
+  const explicitAsk =
+    /\b(apakah kamu ingin|apakah anda ingin|apakah mau|mau lanjut|lanjutkan\?|setuju\?|silakan pilih|pilih salah satu|mohon konfirmasi|konfirmasi|butuh jawaban|berikan jawaban|would you like|do you want|please confirm|which option|let me know if you want|shall i proceed|should i)\b/i.test(
+      tailText
+    );
+
+  if (!questionLine && !explicitAsk) {
+    return { isQuestion: false, question: null, quickReplies: [] };
+  }
+
+  const question = questionLine || tailLines[tailLines.length - 1] || null;
+  const quickReplies: string[] = [];
+
+  // Detect numbered/lettered options in the last 10 lines
+  const optionLines = lines.slice(-10).filter((l) => /^(?:[1-4]\.|[A-D]\)|-\s*\*\*Opsi)/i.test(l));
+  if (optionLines.length >= 2 && optionLines.length <= 4) {
+    optionLines.forEach((l, idx) => {
+      const short = l.replace(/^[1-4A-D][.)]\s*/i, "").replace(/\*\*/g, "").slice(0, 42);
+      quickReplies.push(`Pilih ${idx + 1}: ${short}`);
+    });
+  } else if (/\b(lanjut|proceed|setuju|confirm|konfirmasi|implementasi|implement)\b/i.test(tailText)) {
+    quickReplies.push("Ya, lanjutkan");
+    quickReplies.push("Tunggu, saya ada revisi");
+  }
+
+  return { isQuestion: true, question, quickReplies };
+}

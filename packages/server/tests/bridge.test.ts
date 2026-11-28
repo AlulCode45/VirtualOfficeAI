@@ -6,7 +6,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
-import { analyzeAndRoutePrompt } from "@vo/shared";
+import { analyzeAndRoutePrompt, detectAgentQuestion } from "@vo/shared";
 import { createBridgeServer } from "../src/server.js";
 import { parseAiRoutingJson } from "../src/orchestrator.js";
 
@@ -359,6 +359,15 @@ test("v0.6: 0-token Smart Router and live task log attachment from hooks", async
     assert.equal(setData.settings.defaultModel, "gemini-4-neon-medium");
     assert.equal(setData.settings.routerModel, "gemini-3.8-flash-low");
     assert.deepEqual(setData.settings.extraDirs, ["/Users/macbookair/Project/simple-pos"]);
+
+    // 7. Question detector recognizes agent questions & quick replies
+    const q1 = detectAgentQuestion("Analisis selesai. Apakah kamu ingin saya lanjutkan implementasi?\n1. Ya, lanjutkan\n2. Fokus ke backend dulu");
+    assert.equal(q1.isQuestion, true);
+    assert.ok(q1.question?.includes("?"));
+    assert.equal(q1.quickReplies.length, 2);
+
+    const q2 = detectAgentQuestion("Semua unit test sudah lulus dan build berhasil.");
+    assert.equal(q2.isQuestion, false);
   } finally {
     await bridge.close();
     fs.rmSync(tmpData, { recursive: true, force: true });

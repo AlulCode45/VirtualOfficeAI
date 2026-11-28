@@ -9,6 +9,7 @@ interface WorkTimelinePanelProps {
   tasks: TaskRun[];
   events: OfficeEvent[];
   onCancelTask: (taskId: string) => void;
+  onReplyTask: (taskId: string, reply: string) => Promise<void>;
   onClose: () => void;
   onReplayStarted: (msg: string) => void;
 }
@@ -30,12 +31,29 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
   tasks,
   events,
   onCancelTask,
+  onReplyTask,
   onClose,
   onReplayStarted
 }) => {
   const [tab, setTab] = useState<"timeline" | "log" | "replay">("timeline");
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [replyingTaskId, setReplyingTaskId] = useState<string | null>(null);
+  const [openFollowUpId, setOpenFollowUpId] = useState<string | null>(null);
   const [, setTick] = useState(0);
+
+  const submitReply = async (taskId: string, text: string) => {
+    const clean = text.trim();
+    if (!clean || replyingTaskId) return;
+    setReplyingTaskId(taskId);
+    try {
+      await onReplyTask(taskId, clean);
+      setReplyDrafts((prev) => ({ ...prev, [taskId]: "" }));
+      setOpenFollowUpId(null);
+    } finally {
+      setReplyingTaskId(null);
+    }
+  };
 
   // Replay state
   const [replayDays, setReplayDays] = useState<Array<{ date: string; count: number }>>([]);
@@ -67,8 +85,10 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
     [tasks]
   );
 
-  // Auto-expand latest active or completed task
+  // Auto-expand waiting_input first, then running, then latest task
   const activeOrLatestId = useMemo(() => {
+    const waiting = orderedTasks.find((t) => t.status === "waiting_input");
+    if (waiting) return waiting.taskId;
     const running = orderedTasks.find((t) => t.status === "running");
     if (running) return running.taskId;
     return orderedTasks.length > 0 ? orderedTasks[orderedTasks.length - 1].taskId : null;
@@ -93,13 +113,17 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
       ];
     }
     const isRunning = latestTask.status === "running";
+    const isWaiting = latestTask.status === "waiting_input";
     const isFailed = latestTask.status === "failed";
     const isDone = latestTask.status === "completed";
     return [
       { label: "Prompt", status: "done" },
       { label: `Assign (${latestTask.roleId.toUpperCase()})`, status: "done" },
       { label: "Eksekusi & Log", status: isRunning ? "running" : isFailed ? "failed" : "done" },
-      { label: "Output", status: isDone ? "done" : isFailed ? "failed" : latestTask.outputLog ? "running" : "idle" }
+      {
+        label: isWaiting ? "✋ Jawab Agent" : "Output",
+        status: isWaiting ? "waiting" : isDone ? "done" : isFailed ? "failed" : latestTask.outputLog ? "running" : "idle"
+      }
     ];
   }, [latestTask]);
 
@@ -208,7 +232,9 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
                       <div>
                         <div className="step-head-title">
                           <strong>{role?.name ?? t.roleId.toUpperCase()}</strong>
-                          <span className={`srv-badge srv-st-${t.status}`}>{t.status}</span>
+                          <span className={`srv-badge srv-st-${t.status}`}>
+                            {t.status === "waiting_input" ? "✋ butuh jawaban" : t.status}
+                          </span>
                         </div>
                         <div className="cmd-sub">
                           {formatDuration(t.startedAt, t.finishedAt)} &bull; {t.effort}
@@ -280,6 +306,91 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
                         <p className="feedback feedback-err">{t.errorMessage}</p>
                       ) : (
                         <p className="cmd-sub">{t.summary || "Selesai."}</p>
+                      )}
+
+                      {/* Human-in-the-Loop Reply Box (auto-shown when waiting_input, or toggleable on completed tasks) */}
+                      {t.status === "waiting_input" && (
+                        <div className="reply-box reply-box-urgent">
+                          <div className="reply-box-head">
+                            <strong>✋ {role?.name ?? t.roleId.toUpperCase()} menunggu jawabanmu</strong>
+                            {t.pendingNextSteps && t.pendingNextSteps > 0 ? (
+                              <span className="paused-pill">⏸ {t.pendingNextSteps} langkah berikutnya dijeda</span>
+                            ) : null}
+                          </div>
+                          {t.quickReplies && t.quickReplies.length > 0 && (
+                            <div className="quick-reply-row">
+                              {t.quickReplies.map((qr) => (
+                                <button
+                                  key={qr}
+                                  type="button"
+                                  className="quick-reply-chip"
+                                  disabled={replyingTaskId === t.taskId}
+                                  onClick={() => submitReply(t.taskId, qr)}
+                                >
+                                  {qr}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          <form
+                            className="reply-form"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              submitReply(t.taskId, replyDrafts[t.taskId] ?? "");
+                            }}
+                          >
+                            <input
+                              type="text"
+                              value={replyDrafts[t.taskId] ?? ""}
+                              onChange={(e) => setReplyDrafts((p) => ({ ...p, [t.taskId]: e.target.value }))}
+                              placeholder={`Ketik jawaban untuk ${role?.name ?? t.roleId.toUpperCase()}...`}
+                            />
+                            <button
+                              type="submit"
+                              className="btn-primary"
+                              disabled={replyingTaskId === t.taskId || !(replyDrafts[t.taskId] ?? "").trim()}
+                            >
+                              {replyingTaskId === t.taskId ? "..." : "Balas ↵"}
+                            </button>
+                          </form>
+                        </div>
+                      )}
+
+                      {t.status === "completed" && (
+                        <div className="followup-area">
+                          {openFollowUpId === t.taskId ? (
+                            <form
+                              className="reply-form"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                submitReply(t.taskId, replyDrafts[t.taskId] ?? "");
+                              }}
+                            >
+                              <input
+                                type="text"
+                                value={replyDrafts[t.taskId] ?? ""}
+                                onChange={(e) => setReplyDrafts((p) => ({ ...p, [t.taskId]: e.target.value }))}
+                                placeholder={`Lanjutkan chat dengan ${role?.name ?? t.roleId.toUpperCase()}...`}
+                                autoFocus
+                              />
+                              <button
+                                type="submit"
+                                className="btn-primary"
+                                disabled={replyingTaskId === t.taskId || !(replyDrafts[t.taskId] ?? "").trim()}
+                              >
+                                {replyingTaskId === t.taskId ? "..." : "Kirim ↵"}
+                              </button>
+                            </form>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn-ghost-xs"
+                              onClick={() => setOpenFollowUpId(t.taskId)}
+                            >
+                              💬 Lanjutkan Chat dengan {role?.name ?? t.roleId.toUpperCase()}
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
                   )}
