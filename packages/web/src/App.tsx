@@ -379,13 +379,22 @@ export const App: React.FC = () => {
         }}
       />
 
-      {/* HUD Top-Left: Workspace & Live Status */}
+      {/* HUD Top-Left: Workspace, Live Status & Active Model */}
       <div className="hud-top-left">
         <div className="hud-pill">
           <span className={`live-dot dot-${wsStatus}`} />
           <span className="hud-title">{workspaceName}</span>
           <span className="hud-divider" />
           <span className="hud-stat">{activeCount} Active</span>
+          <span className="hud-divider" />
+          <button
+            type="button"
+            className="hud-model-btn"
+            onClick={() => setShowSettings(true)}
+            title="Klik untuk ganti model AI"
+          >
+            {settings.defaultModel === "default" ? "Model: CLI Default" : settings.defaultModel}
+          </button>
         </div>
       </div>
 

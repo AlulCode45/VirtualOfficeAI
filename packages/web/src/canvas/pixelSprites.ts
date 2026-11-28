@@ -84,9 +84,10 @@ export function drawPixelCharacter(
     ctx.stroke();
   }
 
-  // Contact shadow
-  ctx.fillStyle = "rgba(15, 23, 42, 0.25)";
-  ctx.fillRect(-13, -1, 26, 6);
+  // Soft contact shadow (scales subtly with walk bounce)
+  const shadowW = isWalking ? 24 : 26;
+  ctx.fillStyle = "rgba(15, 23, 42, 0.28)";
+  ctx.fillRect(Math.round(-shadowW / 2), -1, shadowW, 6);
 
   ctx.translate(0, Math.round(bob));
 
@@ -168,13 +169,14 @@ export function drawPixelCharacter(
   ctx.textBaseline = "middle";
   ctx.fillText(label, 0, 14);
 
-  // RPG Emote badge above head
-  const emoteText = hasCoffee ? "COFFEE" : getStateMeta(state).emote;
+  // RPG Emote badge above head (pulsing when waiting_approval!)
+  const emoteText = hasCoffee ? "COFFEE" : state === "waiting_approval" ? "✋ JAWAB" : getStateMeta(state).emote;
   if (emoteText) {
     const meta = getStateMeta(state);
     const ew = Math.max(24, ctx.measureText(emoteText).width + 10);
     const ex = Math.round(10);
-    const ey = Math.round(-68);
+    const pulseY = state === "waiting_approval" && !reducedMotion ? Math.round(Math.sin(t * 7) * 2.5) : 0;
+    const ey = Math.round(-68 + pulseY);
     ctx.fillStyle = hasCoffee ? "#FEF3C7" : meta.bg;
     ctx.fillRect(ex, ey, ew, 16);
     ctx.strokeStyle = hasCoffee ? "#B45309" : meta.fg;
@@ -193,10 +195,17 @@ export function drawPixelSpeechBubble(
   y: number,
   text: string | null,
   state: AgentState,
-  isIdleBanter = false
+  isIdleBanter = false,
+  yOffset = 0,
+  timeMs = 0
 ) {
   if (!text || (state === "idle" && !isIdleBanter)) return;
-  const clipped = text.length > 32 ? `${text.slice(0, 31)}...` : text;
+  let display = text;
+  if (state === "thinking" && display.endsWith("...")) {
+    const dots = ".".repeat((Math.floor(timeMs / 400) % 3) + 1);
+    display = display.slice(0, -3) + dots;
+  }
+  const clipped = display.length > 32 ? `${display.slice(0, 31)}...` : display;
   const borderColor = isIdleBanter ? "#64748B" : getStateMeta(state).fg;
 
   ctx.save();
@@ -205,7 +214,7 @@ export function drawPixelSpeechBubble(
   const bw = Math.min(240, tw + 18);
   const bh = 24;
   const bx = Math.round(x - bw / 2);
-  const by = Math.round(y - 96);
+  const by = Math.round(y - 96 + yOffset);
 
   // Pixel box with crisp shadow
   ctx.fillStyle = "rgba(15, 23, 42, 0.22)";

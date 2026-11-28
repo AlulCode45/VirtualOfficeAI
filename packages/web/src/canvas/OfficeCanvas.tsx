@@ -612,15 +612,30 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
       }
       ticketsRef.current = aliveTickets;
 
-      // Layer 4: Speech Bubbles on top (work speech OR 0-token idle banter)
+      // Layer 4: Anti-Overlap Speech Bubbles on top (work speech OR 0-token idle banter)
+      const bubbles: Array<{ x: number; y: number; text: string; state: AgentRuntimeState["state"]; isBanter: boolean }> = [];
       for (const agent of agents) {
         const m = motionsRef.current.get(agent.roleId);
         if (!m) continue;
         if (agent.state !== "idle" && agent.speechText) {
-          drawPixelSpeechBubble(ctx, m.x, m.y, agent.speechText, agent.state, false);
+          bubbles.push({ x: m.x, y: m.y, text: agent.speechText, state: agent.state, isBanter: false });
         } else if (agent.state === "idle" && m.idleChatText) {
-          drawPixelSpeechBubble(ctx, m.x, m.y, m.idleChatText, "idle", true);
+          bubbles.push({ x: m.x, y: m.y, text: m.idleChatText, state: "idle", isBanter: true });
         }
+      }
+      bubbles.sort((a, b) => a.x - b.x);
+      let lastBubbleX = -999;
+      let lastBubbleY = -999;
+      let stagger = 0;
+      for (const b of bubbles) {
+        if (Math.abs(b.x - lastBubbleX) < 175 && Math.abs(b.y - lastBubbleY) < 48) {
+          stagger = stagger === 0 ? -30 : 0;
+        } else {
+          stagger = 0;
+        }
+        drawPixelSpeechBubble(ctx, b.x, b.y, b.text, b.state, b.isBanter, stagger, now);
+        lastBubbleX = b.x;
+        lastBubbleY = b.y + stagger;
       }
 
       ctx.restore();

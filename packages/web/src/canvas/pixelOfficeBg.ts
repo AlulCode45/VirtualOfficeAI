@@ -333,6 +333,9 @@ export function drawDeskForegroundAndMonitor(
   } else if (state === "thinking") {
     screenColor = "#F59E0B";
     glowColor = "rgba(245, 158, 11, 0.28)";
+  } else if (state === "waiting_approval") {
+    screenColor = Math.floor(timeMs / 350) % 2 === 0 ? "#F59E0B" : "#B45309";
+    glowColor = "rgba(251, 191, 36, 0.42)";
   } else if (state === "error") {
     screenColor = Math.floor(timeMs / 220) % 2 === 0 ? "#EF4444" : "#7F1D1D";
     glowColor = "rgba(239, 68, 68, 0.40)";
@@ -344,6 +347,25 @@ export function drawDeskForegroundAndMonitor(
   px(ctx, mx + 1, my + 1, 30, 18, screenColor);
   // Stand
   px(ctx, mx + 12, my + 22, 8, 5, "#475569");
+
+  // Desk Lamp on right side of monitor (warm functional glow at night when working!)
+  const lx = mx + 40;
+  const ly = my + 6;
+  const lampOn = state !== "idle";
+  px(ctx, lx + 2, ly + 10, 8, 3, "#334155"); // base
+  px(ctx, lx + 5, ly + 3, 2, 7, "#64748B"); // stem
+  px(ctx, lx + 1, ly, 10, 4, lampOn ? "#FBBF24" : "#475569"); // shade
+  if (lampOn && isNight) {
+    ctx.save();
+    const lampGrad = ctx.createRadialGradient(lx + 6, ly + 4, 2, lx + 6, ly + 10, 52);
+    lampGrad.addColorStop(0, "rgba(253, 224, 71, 0.38)");
+    lampGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = lampGrad;
+    ctx.beginPath();
+    ctx.arc(lx + 6, ly + 10, 52, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 
   // Animated code lines on active monitor
   if (state === "typing" || state === "reading") {

@@ -1813,3 +1813,18 @@ input[type="color"] {
   flex-direction: column;
   gap: 8px;
 }
+
+.hud-model-btn {
+  border: none;
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.hud-model-btn:hover {
+  background: rgba(56, 189, 248, 0.28);
+}
