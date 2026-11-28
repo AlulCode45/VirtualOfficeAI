@@ -238,7 +238,7 @@ export class TaskOrchestrator {
     const roleModel = role.defaultModel && role.defaultModel !== "default" && role.defaultModel !== "auto" ? role.defaultModel : "";
     const model = input.model?.trim() || roleModel || settings.defaultModel || "default";
     const effort = input.effort || role.defaultEffort || settings.defaultEffort || "low";
-    const executionMode = role.executionMode || settings.executionMode || "auto";
+    const executionMode = settings.executionMode || role.executionMode || "auto";
 
     const mentionedPaths = Array.from(
       new Set([...(settings.extraDirs ?? []), ...(input.extraDirs?.length ? input.extraDirs : extractMentionedPaths(promptText))])
@@ -317,6 +317,12 @@ export class TaskOrchestrator {
     ];
     for (const dir of extraDirs) {
       args.push("--add-dir", dir);
+    }
+    if (settings.useSandbox) {
+      args.push("--sandbox");
+    }
+    if (settings.autoApproveCommands) {
+      args.push("--dangerously-skip-permissions");
     }
     if (model && model !== "auto" && model !== "default") {
       args.push("--model", model);

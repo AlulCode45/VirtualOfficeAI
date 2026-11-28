@@ -228,12 +228,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     value={draft.executionMode}
                     onChange={(e) => setDraft({ ...draft, executionMode: e.target.value as ExecutionMode })}
                   >
-                    <option value="auto">auto (Otomatis)</option>
+                    <option value="auto">auto (Otomatis — Disarankan)</option>
                     <option value="accept-edits">accept-edits (Setujui Edit)</option>
                     <option value="plan">plan (Hanya Rencana / Read-only)</option>
                   </select>
                 </label>
               </div>
+
+              <label className="settings-checkbox">
+                <input
+                  type="checkbox"
+                  checked={Boolean(draft.useSandbox)}
+                  onChange={(e) => setDraft({ ...draft, useSandbox: e.target.checked })}
+                />
+                <span>
+                  <strong>Sandbox Mode (<code>--sandbox</code>)</strong> — jalankan perintah terminal di dalam sandbox terbatas.
+                </span>
+              </label>
+
+              <label className="settings-checkbox">
+                <input
+                  type="checkbox"
+                  checked={Boolean(draft.autoApproveCommands)}
+                  onChange={(e) => setDraft({ ...draft, autoApproveCommands: e.target.checked })}
+                />
+                <span>
+                  <strong>Auto-Approve Perintah Terminal (<code>--dangerously-skip-permissions</code>)</strong> — aktifkan
+                  jika perintah seperti <code>ls</code> / <code>git status</code> ditolak di mode non-interaktif (khusus proyek lokal tepercaya).
+                </span>
+              </label>
             </div>
 
             <div className="settings-section">

@@ -159,6 +159,8 @@ export interface OfficeSettings {
   useAiRouter: boolean;
   routerTimeoutSec: number;
   executionMode: ExecutionMode;
+  useSandbox?: boolean;
+  autoApproveCommands?: boolean;
   extraDirs: string[];
   cliBin: string;
 }
@@ -171,6 +173,8 @@ export const DEFAULT_OFFICE_SETTINGS: OfficeSettings = {
   useAiRouter: true,
   routerTimeoutSec: 30,
   executionMode: "auto",
+  useSandbox: false,
+  autoApproveCommands: false,
   extraDirs: [],
   cliBin: "agy"
 };

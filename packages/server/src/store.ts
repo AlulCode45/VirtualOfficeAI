@@ -95,6 +95,11 @@ export class OfficeStore {
         typeof patch.executionMode === "string" && validModes.has(patch.executionMode)
           ? patch.executionMode
           : this.settings.executionMode,
+      useSandbox: typeof patch.useSandbox === "boolean" ? patch.useSandbox : Boolean(this.settings.useSandbox),
+      autoApproveCommands:
+        typeof patch.autoApproveCommands === "boolean"
+          ? patch.autoApproveCommands
+          : Boolean(this.settings.autoApproveCommands),
       extraDirs: Array.isArray(patch.extraDirs)
         ? Array.from(new Set(patch.extraDirs.map((d) => String(d).trim()).filter(Boolean)))
         : this.settings.extraDirs,
