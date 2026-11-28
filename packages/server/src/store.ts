@@ -437,6 +437,43 @@ export class OfficeStore {
     }
   }
 
+  public listReplayDays(): Array<{ date: string; count: number }> {
+    if (!fs.existsSync(this.dataDir)) return [];
+    const files = fs
+      .readdirSync(this.dataDir)
+      .filter((f) => /^events-\d{4}-\d{2}-\d{2}\.ndjson$/.test(f))
+      .sort()
+      .reverse();
+    return files.map((fname) => {
+      const date = fname.slice(7, 17);
+      const raw = fs.readFileSync(path.join(this.dataDir, fname), "utf-8").trim();
+      const count = raw ? raw.split("\n").length : 0;
+      return { date, count };
+    });
+  }
+
+  public getReplayEvents(dateStr: string, limit = 300): OfficeEvent[] {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      throw new Error("INVALID_DATE");
+    }
+    const file = path.join(this.dataDir, `events-${dateStr}.ndjson`);
+    if (!fs.existsSync(file)) return [];
+    const lines = fs
+      .readFileSync(file, "utf-8")
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const events: OfficeEvent[] = [];
+    for (const line of lines.slice(-limit)) {
+      try {
+        events.push(JSON.parse(line) as OfficeEvent);
+      } catch {
+        // Skip malformed NDJSON line
+      }
+    }
+    return events;
+  }
+
   public dispose(): void {
     for (const timer of this.doneTimers.values()) {
       clearTimeout(timer);

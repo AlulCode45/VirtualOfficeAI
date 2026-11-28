@@ -2,7 +2,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { WebSocketServer, WebSocket } from "ws";
-import type { AgyHookPayload, MissionStep, RoleProfile } from "@vo/shared";
+import { normalizeCliHookPayload, type AgyHookPayload, type MissionStep, type RoleProfile } from "@vo/shared";
 import { OfficeStore } from "./store.js";
 import { TaskOrchestrator, type DispatchTaskInput } from "./orchestrator.js";
 
@@ -371,11 +371,51 @@ export function createBridgeServer(options: BridgeServerOptions) {
         return;
       }
 
-      if (req.method === "POST" && pathname === "/api/v1/hooks/agy") {
-        const body = (await readJsonBody(req)) as AgyHookPayload;
-        const { event, agent } = store.ingestAgyHook(body, "agy_hook");
+      const hookMatch = pathname.match(/^\/api\/v1\/hooks\/([a-z0-9_-]+)$/);
+      if (req.method === "POST" && hookMatch) {
+        const cli = hookMatch[1];
+        const rawBody = (await readJsonBody(req)) as Record<string, unknown>;
+        const normalized = normalizeCliHookPayload(cli, rawBody);
+        const { event, agent } = store.ingestAgyHook(normalized, "agy_hook");
         broadcast({ type: "event", data: event, agent });
-        return sendJson(res, 202, { accepted: true, eventId: event.eventId, mappedState: agent.state });
+        return sendJson(res, 202, {
+          accepted: true,
+          cli,
+          eventId: event.eventId,
+          mappedState: agent.state
+        });
+      }
+
+      if (req.method === "GET" && pathname === "/api/v1/replay/days") {
+        return sendJson(res, 200, { days: store.listReplayDays() });
+      }
+
+      if (req.method === "GET" && pathname === "/api/v1/replay/events") {
+        const dateParam = urlObj.searchParams.get("date") ?? new Date().toISOString().slice(0, 10);
+        const events = store.getReplayEvents(dateParam);
+        return sendJson(res, 200, { date: dateParam, events });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/replay/play") {
+        const body = (await readJsonBody(req)) as { date?: string; speed?: number };
+        const dateStr = body.date ?? new Date().toISOString().slice(0, 10);
+        const speed = Math.max(0.5, Math.min(8, Number(body.speed ?? 2)));
+        const events = store.getReplayEvents(dateStr, 60);
+        const stepMs = Math.round(700 / speed);
+        events.forEach((ev, idx) => {
+          const t = setTimeout(() => {
+            const replayed = store.recordCustomEvent(
+              ev.roleId,
+              `replay.${ev.eventType}`,
+              ev.payload.mappedState,
+              `[Replay] ${ev.payload.summary}`,
+              { source: "system", conversationId: ev.conversationId }
+            );
+            broadcast({ type: "event", data: replayed.event, agent: replayed.agent });
+          }, idx * stepMs);
+          t.unref();
+        });
+        return sendJson(res, 202, { playing: true, count: events.length, speed, tokenCost: 0 });
       }
 
       if (req.method === "POST" && pathname === "/api/v1/tasks") {
@@ -412,7 +452,13 @@ export function createBridgeServer(options: BridgeServerOptions) {
       const msg = err instanceof Error ? err.message : "INTERNAL_ERROR";
       if (msg === "PAYLOAD_TOO_LARGE") return sendJson(res, 413, { error: msg });
       if (msg === "INVALID_JSON") return sendJson(res, 400, { error: msg });
-      if (msg === "EMPTY_PROMPT" || msg === "INVALID_ROLE_ID" || msg === "INVALID_ROLE_NAME" || msg === "INVALID_SKILL_PATH") {
+      if (
+        msg === "EMPTY_PROMPT" ||
+        msg === "INVALID_ROLE_ID" ||
+        msg === "INVALID_ROLE_NAME" ||
+        msg === "INVALID_SKILL_PATH" ||
+        msg === "INVALID_DATE"
+      ) {
         return sendJson(res, 422, { error: msg });
       }
       if (msg.startsWith("ROLE_EXISTS:")) return sendJson(res, 409, { error: msg });

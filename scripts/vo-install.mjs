@@ -19,15 +19,19 @@ const argv = process.argv.slice(2);
 if (argv.length === 0 || argv.includes("--help") || argv.includes("-h")) {
   console.log(`Virtual Office AI Cross-Project Installer
 Usage:
-  npm run vo:install -- /path/to/target-project
+  npm run vo:install -- /path/to/target-project [--cli agy|claude|all]
 
 What it does:
-  1. Merges "virtual-office-observer" into <target>/.agents/hooks.json (preserving existing hooks)
-  2. Copies vo-role-* role skills into <target>/.agents/skills/`);
+  1. Merges "virtual-office-observer" into <target>/.agents/hooks.json (agy)
+  2. Optionally merges Claude Code hooks into <target>/.claude/settings.local.json (--cli claude|all)
+  3. Copies vo-role-* role skills into <target>/.agents/skills/`);
   process.exit(0);
 }
 
-const targetDir = path.resolve(argv[0]);
+const cliIdx = argv.indexOf("--cli");
+const cliMode = cliIdx !== -1 && argv[cliIdx + 1] ? argv[cliIdx + 1].toLowerCase() : "agy";
+const targetArg = argv.find((a) => !a.startsWith("--") && a !== cliMode);
+const targetDir = path.resolve(targetArg || argv[0]);
 if (!fs.existsSync(targetDir) || !fs.statSync(targetDir).isDirectory()) {
   console.error(`Error: Target directory not found: ${targetDir}`);
   process.exit(1);
@@ -61,6 +65,30 @@ hooksJson["virtual-office-observer"] = {
 };
 
 fs.writeFileSync(hooksFile, JSON.stringify(hooksJson, null, 2) + "\n", "utf-8");
+
+// Optional: Claude Code hook adapter (.claude/settings.local.json)
+if (cliMode === "claude" || cliMode === "all") {
+  const claudeDir = path.join(targetDir, ".claude");
+  const claudeSettings = path.join(claudeDir, "settings.local.json");
+  fs.mkdirSync(claudeDir, { recursive: true });
+  let cfg = {};
+  if (fs.existsSync(claudeSettings)) {
+    try {
+      cfg = JSON.parse(fs.readFileSync(claudeSettings, "utf-8"));
+    } catch {
+      cfg = {};
+    }
+  }
+  const claudeCmd = `VO_HOOK_URL=http://127.0.0.1:4173/api/v1/hooks/claude node "${HOOK_SCRIPT}"`;
+  cfg.hooks = {
+    ...(cfg.hooks || {}),
+    PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: claudeCmd }] }],
+    PostToolUse: [{ matcher: "*", hooks: [{ type: "command", command: claudeCmd }] }],
+    Stop: [{ hooks: [{ type: "command", command: claudeCmd }] }]
+  };
+  fs.writeFileSync(claudeSettings, JSON.stringify(cfg, null, 2) + "\n", "utf-8");
+  console.log(`     - Claude hook : ${claudeSettings}`);
+}
 
 // 2. Copy vo-role-* skills
 const srcSkillsDir = path.join(VO_ROOT, ".agents", "skills");

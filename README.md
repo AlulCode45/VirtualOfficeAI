@@ -6,8 +6,10 @@ Pantau pekerjaan agent AI (`Owner`, `Project Manager`, `Frontend`, `Backend`, `Q
 
 ---
 
-## Fitur Utama (v0.3)
+## Fitur Utama (v0.4)
 
+- **Session Replay (`FR-011`)**: Tab **SESSION REPLAY** di dalam konsol Rak Server untuk memilih tanggal log `.vo-data/events-*.ndjson`, menelusuri *timeline scrubber*, dan memutar ulang aktivitas tim langsung di kantor 2D (`1x / 2x / 4x`, 0 token).
+- **Multi-CLI Adapter (`FR-012`)**: Mendukung `agy`, **Claude Code**, **Codex**, dan **Gemini CLI** lewat endpoint universal `POST /api/v1/hooks/:cli` serta opsi `npm run vo:install -- /path/proyek --cli claude|all`.
 - **Fullscreen Living Pixel Office (`100vw x 100vh`)**:
   - Peta kantor 2D *top-down RPG* dengan 5 zona (*Executive Owner*, *PM Hub*, *Pantry & Coffee*, *Engineering Bay*, *QA Lab*).
   - **3 Tema Interior**: *Warm Oak (Cozy)*, *Cyber (Neon)*, dan *Matcha (Pastel)* + toggle **Siang / Malam** (awan bergerak & sinar matahari siang; bintang & animasi hujan di kaca jendela malam).

@@ -43,6 +43,12 @@ export const App: React.FC = () => {
   const [audioSource, setAudioSource] = useState("synth");
   const [localTracks, setLocalTracks] = useState<LocalAudioTrack[]>([]);
   const [taskFilter, setTaskFilter] = useState<"all" | "running" | "completed" | "failed" | "cancelled">("all");
+  const [serverTab, setServerTab] = useState<"live" | "replay">("live");
+  const [replayDays, setReplayDays] = useState<Array<{ date: string; count: number }>>([]);
+  const [replayDate, setReplayDate] = useState<string>("");
+  const [replaySpeed, setReplaySpeed] = useState<number>(2);
+  const [replayEvents, setReplayEvents] = useState<OfficeEvent[]>([]);
+  const [replayIdx, setReplayIdx] = useState<number>(0);
   const [, setClockTick] = useState(0);
   const [wsStatus, setWsStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -100,8 +106,30 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!showServerRack) return;
     const timer = window.setInterval(() => setClockTick((n) => n + 1), 1000);
+    fetch("/api/v1/replay/days")
+      .then((r) => (r.ok ? r.json() : { days: [] }))
+      .then((data: { days?: Array<{ date: string; count: number }> }) => {
+        const list = data.days ?? [];
+        setReplayDays(list);
+        if (list.length > 0 && !replayDate) {
+          setReplayDate(list[0].date);
+        }
+      })
+      .catch(() => {});
     return () => clearInterval(timer);
   }, [showServerRack]);
+
+  useEffect(() => {
+    if (!showServerRack || serverTab !== "replay" || !replayDate) return;
+    fetch(`/api/v1/replay/events?date=${encodeURIComponent(replayDate)}`)
+      .then((r) => (r.ok ? r.json() : { events: [] }))
+      .then((data: { events?: OfficeEvent[] }) => {
+        const evs = data.events ?? [];
+        setReplayEvents(evs);
+        setReplayIdx(Math.max(0, evs.length - 1));
+      })
+      .catch(() => {});
+  }, [showServerRack, serverTab, replayDate]);
 
   useEffect(() => {
     let ws: WebSocket | null = null;
@@ -805,59 +833,157 @@ export const App: React.FC = () => {
           </div>
 
           <div className="srv-filters">
-            {(["all", "running", "completed", "failed", "cancelled"] as const).map((f) => (
-              <button
-                key={f}
-                type="button"
-                className={`srv-chip ${taskFilter === f ? "active" : ""}`}
-                onClick={() => setTaskFilter(f)}
-              >
-                {f.toUpperCase()}
-              </button>
-            ))}
+            <button
+              type="button"
+              className={`srv-chip ${serverTab === "live" ? "active" : ""}`}
+              onClick={() => setServerTab("live")}
+            >
+              LIVE TASKS
+            </button>
+            <button
+              type="button"
+              className={`srv-chip ${serverTab === "replay" ? "active" : ""}`}
+              onClick={() => setServerTab("replay")}
+            >
+              SESSION REPLAY ({replayDays.reduce((a, d) => a + d.count, 0)})
+            </button>
           </div>
 
-          <div className="srv-task-list">
-            {filteredTasks.length === 0 ? (
-              <p className="empty-state">
-                Belum ada proses task pada filter ini. Klik karakter di kantor untuk mengirim tugas ke <code>agy</code> atau klik <strong>Demo</strong>.
-              </p>
-            ) : (
-              filteredTasks.map((t) => (
-                <div key={t.taskId} className="srv-task-card">
-                  <div className="srv-task-top">
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <span className={`srv-badge srv-st-${t.status}`}>{t.status}</span>
-                      <strong>{t.roleId.toUpperCase()}</strong>
-                      <span className="cmd-sub">{t.taskId}</span>
+          {serverTab === "live" ? (
+            <>
+              <div className="srv-filters">
+                {(["all", "running", "completed", "failed", "cancelled"] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    className={`srv-chip ${taskFilter === f ? "active" : ""}`}
+                    onClick={() => setTaskFilter(f)}
+                  >
+                    {f.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+
+              <div className="srv-task-list">
+                {filteredTasks.length === 0 ? (
+                  <p className="empty-state">
+                    Belum ada proses task pada filter ini. Klik karakter di kantor untuk mengirim tugas ke <code>agy</code> atau klik <strong>Demo</strong>.
+                  </p>
+                ) : (
+                  filteredTasks.map((t) => (
+                    <div key={t.taskId} className="srv-task-card">
+                      <div className="srv-task-top">
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <span className={`srv-badge srv-st-${t.status}`}>{t.status}</span>
+                          <strong>{t.roleId.toUpperCase()}</strong>
+                          <span className="cmd-sub">{t.taskId}</span>
+                        </div>
+                        {t.status === "running" && (
+                          <button type="button" className="btn-cancel" onClick={() => handleCancelTask(t.taskId)}>
+                            Cancel PID {t.pid ?? "-"}
+                          </button>
+                        )}
+                      </div>
+                      <p className="srv-prompt">{t.prompt}</p>
+                      {t.filesTouched && t.filesTouched.length > 0 && (
+                        <div className="files-strip">
+                          {t.filesTouched.map((f) => (
+                            <code key={f} className="file-pill">{f}</code>
+                          ))}
+                        </div>
+                      )}
+                      {t.outputLog && <pre className="live-output-box">{t.outputLog.slice(-360)}</pre>}
+                      {t.summary && !t.outputLog && <p className="feedback feedback-ok">{t.summary}</p>}
+                      {t.errorMessage && <p className="feedback feedback-err">{t.errorMessage}</p>}
+                      <div className="srv-meta">
+                        <span>Durasi: {formatDuration(t.startedAt, t.finishedAt)}</span>
+                        <span>Effort: {t.effort}</span>
+                        <span>Tokens: {t.totalTokens != null ? t.totalTokens.toLocaleString("id-ID") : "-"}</span>
+                        <span>PID: {t.pid ?? "-"}</span>
+                      </div>
                     </div>
-                    {t.status === "running" && (
-                      <button type="button" className="btn-cancel" onClick={() => handleCancelTask(t.taskId)}>
-                        Cancel PID {t.pid ?? "-"}
-                      </button>
-                    )}
-                  </div>
-                  <p className="srv-prompt">{t.prompt}</p>
-                  {t.filesTouched && t.filesTouched.length > 0 && (
-                    <div className="files-strip">
-                      {t.filesTouched.map((f) => (
-                        <code key={f} className="file-pill">{f}</code>
-                      ))}
+                  ))
+                )}
+              </div>
+              <p className="cmd-sub" style={{ margin: 0 }}>
+                Multi-CLI Hook Endpoint: <code>POST http://127.0.0.1:4173/api/v1/hooks/agy|claude|codex|gemini</code>
+              </p>
+            </>
+          ) : (
+            <div className="dispatch-form">
+              <div className="form-footer">
+                <select
+                  aria-label="Pilih Tanggal Log"
+                  value={replayDate}
+                  onChange={(e) => setReplayDate(e.target.value)}
+                >
+                  {replayDays.length === 0 ? (
+                    <option value="">Belum ada log rekaman</option>
+                  ) : (
+                    replayDays.map((d) => (
+                      <option key={d.date} value={d.date}>
+                        {d.date} ({d.count} events)
+                      </option>
+                    ))
+                  )}
+                </select>
+                <select
+                  aria-label="Kecepatan Replay"
+                  value={replaySpeed}
+                  onChange={(e) => setReplaySpeed(Number(e.target.value))}
+                >
+                  <option value={1}>Speed: 1x</option>
+                  <option value={2}>Speed: 2x</option>
+                  <option value={4}>Speed: 4x</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  disabled={!replayDate || replayEvents.length === 0}
+                  onClick={async () => {
+                    await fetch("/api/v1/replay/play", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ date: replayDate, speed: replaySpeed })
+                    });
+                    setShowServerRack(false);
+                    triggerToast(`Memutar ulang ${Math.min(60, replayEvents.length)} event (${replaySpeed}x)`);
+                  }}
+                >
+                  &#9654; Putar di Kantor
+                </button>
+              </div>
+
+              {replayEvents.length > 0 && (
+                <div className="srv-task-card">
+                  <label className="audio-row">
+                    <span>Timeline Scrubber: Event #{replayIdx + 1} / {replayEvents.length}</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={Math.max(0, replayEvents.length - 1)}
+                      value={replayIdx}
+                      onChange={(e) => setReplayIdx(Number(e.target.value))}
+                    />
+                  </label>
+                  {replayEvents[replayIdx] && (
+                    <div style={{ marginTop: 8 }}>
+                      <div className="srv-task-top">
+                        <strong>{replayEvents[replayIdx].roleId.toUpperCase()}</strong>
+                        <span className="cmd-sub">{replayEvents[replayIdx].timestamp.slice(11, 19)}</span>
+                      </div>
+                      <p className="srv-prompt">{replayEvents[replayIdx].payload.summary}</p>
+                      <div className="srv-meta">
+                        <span>State: {replayEvents[replayIdx].payload.mappedState}</span>
+                        <span>Tool: {replayEvents[replayIdx].payload.toolName ?? "-"}</span>
+                        <span>Source: {replayEvents[replayIdx].source}</span>
+                      </div>
                     </div>
                   )}
-                  {t.outputLog && <pre className="live-output-box">{t.outputLog.slice(-360)}</pre>}
-                  {t.summary && !t.outputLog && <p className="feedback feedback-ok">{t.summary}</p>}
-                  {t.errorMessage && <p className="feedback feedback-err">{t.errorMessage}</p>}
-                  <div className="srv-meta">
-                    <span>Durasi: {formatDuration(t.startedAt, t.finishedAt)}</span>
-                    <span>Effort: {t.effort}</span>
-                    <span>Tokens: {t.totalTokens != null ? t.totalTokens.toLocaleString("id-ID") : "-"}</span>
-                    <span>PID: {t.pid ?? "-"}</span>
-                  </div>
                 </div>
-              ))
-            )}
-          </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

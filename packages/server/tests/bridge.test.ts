@@ -205,3 +205,53 @@ test("v0.2: Role Trainer skill read, Mission 0-token planner, filesTouched track
     fs.rmSync(tmpData, { recursive: true, force: true });
   }
 });
+
+test("v0.4: Multi-CLI hook adapters (claude/codex) and Session Replay API", async () => {
+  const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), "vo-v04-"));
+  const bridge = createBridgeServer({ workspaceRoot: WORKSPACE_ROOT, dataDir: tmpData });
+  const port = await listenRandomPort(bridge);
+
+  try {
+    // 1. Claude Code hook format
+    const claudeRes = await fetch(`http://127.0.0.1:${port}/api/v1/hooks/claude`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hook_event_name: "PreToolUse",
+        session_id: "claude-sess-1",
+        prompt: "[role:backend] Edit auth",
+        tool_name: "Edit",
+        tool_input: { file_path: "/repo/src/auth.ts" }
+      })
+    });
+    assert.equal(claudeRes.status, 202);
+    const claudeData = (await claudeRes.json()) as { mappedState: string };
+    assert.equal(claudeData.mappedState, "typing");
+
+    // 2. Codex universal format
+    const codexRes = await fetch(`http://127.0.0.1:${port}/api/v1/hooks/codex`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        event: "PreToolUse",
+        roleId: "qa",
+        toolName: "run_command",
+        command: "npm test"
+      })
+    });
+    assert.equal(codexRes.status, 202);
+
+    // 3. Session Replay days & events
+    const daysRes = await fetch(`http://127.0.0.1:${port}/api/v1/replay/days`);
+    const daysData = (await daysRes.json()) as { days: Array<{ date: string; count: number }> };
+    assert.ok(daysData.days.length >= 1);
+    assert.ok(daysData.days[0].count >= 2);
+
+    const evRes = await fetch(`http://127.0.0.1:${port}/api/v1/replay/events?date=${daysData.days[0].date}`);
+    const evData = (await evRes.json()) as { events: unknown[] };
+    assert.ok(evData.events.length >= 2);
+  } finally {
+    await bridge.close();
+    fs.rmSync(tmpData, { recursive: true, force: true });
+  }
+});
