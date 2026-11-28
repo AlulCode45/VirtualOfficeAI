@@ -310,11 +310,13 @@ export class TaskOrchestrator {
       rolePrompt,
       "--output-format",
       "stream-json",
-      "--mode",
-      executionMode,
       "--print-timeout",
       `${role.maxTimeoutSec}s`
     ];
+    // Only pass --mode when explicitly plan or accept-edits (omitting avoids "auto not available" warnings)
+    if (executionMode === "plan" || executionMode === "accept-edits") {
+      args.push("--mode", executionMode);
+    }
     for (const dir of extraDirs) {
       args.push("--add-dir", dir);
     }
@@ -351,215 +353,242 @@ export class TaskOrchestrator {
     this.onBroadcast({ type: "event", data: startEvt.event, agent: startEvt.agent });
     this.onBroadcast({ type: "task_updated", data: task });
 
-    const child = spawn(cli, args, {
-      cwd: this.workspaceRoot,
-      stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env }
-    });
-    task.pid = child.pid ?? null;
-    this.activeProcesses.set(taskId, child);
-
-    let stdoutBuffer = "";
-    let lastSummary = "";
-    let stderrText = "";
-    let resultFailed = false;
-    let lastStreamPushAt = 0;
-
-    const processLine = (line: string) => {
-      const trimmed = line.trim();
-      if (!trimmed) return;
-      try {
-        const parsed = JSON.parse(trimmed) as Record<string, unknown>;
-        const resultObj =
-          parsed.result && typeof parsed.result === "object"
-            ? (parsed.result as Record<string, unknown>)
-            : null;
-        const stepObj =
-          parsed.step_update && typeof parsed.step_update === "object"
-            ? (parsed.step_update as Record<string, unknown>)
-            : null;
-
-        const convId =
-          (typeof parsed.conversationId === "string" && parsed.conversationId) ||
-          (typeof parsed.conversation_id === "string" && parsed.conversation_id) ||
-          (typeof resultObj?.conversation_id === "string" && resultObj.conversation_id) ||
-          (typeof stepObj?.conversation_id === "string" && stepObj.conversation_id) ||
-          null;
-        if (convId && !task.conversationId) {
-          task.conversationId = convId;
-          this.store.bindConversationToRole(convId, role.roleId);
-          this.store.appendTaskLog(taskId, "info", `Sesi agy aktif (conversation: ${convId.slice(0, 8)}...)`);
-          this.onBroadcast({ type: "task_updated", data: task });
-        }
-
-        if (stepObj && typeof stepObj.step_type === "string" && stepObj.step_type !== "user_input") {
-          const stState = typeof stepObj.state === "string" ? stepObj.state : "";
-          if (stepObj.step_type !== "agent_response") {
-            this.store.appendTaskLog(taskId, "tool", `Step #${stepObj.step_index ?? "?"}: ${stepObj.step_type} (${stState})`);
-            this.onBroadcast({ type: "task_updated", data: task });
-          }
-        }
-
-        if (stepObj && typeof stepObj.text_delta === "string" && stepObj.text_delta) {
-          const nextLog = (task.outputLog ?? "") + redactString(stepObj.text_delta);
-          task.outputLog = nextLog.slice(-8000);
-          const nowMs = Date.now();
-          if (nowMs - lastStreamPushAt >= 280) {
-            lastStreamPushAt = nowMs;
-            this.store.upsertTask(task);
-            this.onBroadcast({ type: "task_updated", data: task });
-          }
-        }
-
-        if (stepObj && typeof stepObj.error === "string" && stepObj.error) {
-          const errText = redactString(stepObj.error);
-          this.store.appendTaskLog(taskId, "error", errText);
-          task.errorMessage = errText.slice(0, 400);
-          this.onBroadcast({ type: "task_updated", data: task });
-        }
-
-        if (resultObj && (resultObj.status === "ERROR" || (typeof resultObj.error === "string" && resultObj.error))) {
-          resultFailed = true;
-          const errStr =
-            typeof resultObj.error === "string" && resultObj.error.trim()
-              ? redactString(resultObj.error).slice(0, 400)
-              : "CLI mengembalikan status ERROR";
-          task.errorMessage = errStr;
-          this.store.appendTaskLog(taskId, "error", errStr);
-          if (!task.outputLog) {
-            task.outputLog = `[Error] ${errStr}`;
-          }
-        }
-
-        const usageObj =
-          (resultObj?.usage && typeof resultObj.usage === "object"
-            ? (resultObj.usage as Record<string, unknown>)
-            : null) ||
-          (stepObj?.usage && typeof stepObj.usage === "object"
-            ? (stepObj.usage as Record<string, unknown>)
-            : null);
-        if (usageObj && typeof usageObj.total_tokens === "number") {
-          task.totalTokens = usageObj.total_tokens;
-        }
-        const textCandidate =
-          (typeof resultObj?.response === "string" && resultObj.response) ||
-          (typeof parsed.result === "string" && parsed.result) ||
-          (typeof parsed.text === "string" && parsed.text) ||
-          (typeof parsed.message === "string" && parsed.message);
-        if (textCandidate) {
-          lastSummary = redactString(textCandidate).slice(0, 400);
-          if (!task.outputLog) {
-            task.outputLog = redactString(textCandidate).slice(0, 8000);
-          }
-        }
-      } catch {
-        // Ignore non-JSON lines defensively (TR-02)
-      }
-    };
-
-    child.stdout?.on("data", (chunk: Buffer) => {
-      stdoutBuffer += chunk.toString("utf-8");
-      const lines = stdoutBuffer.split("\n");
-      stdoutBuffer = lines.pop() ?? "";
-      for (const line of lines) {
-        processLine(line);
-      }
-    });
-
-    child.stderr?.on("data", (chunk: Buffer) => {
-      const clean = redactString(chunk.toString("utf-8")).trim();
-      if (!clean) return;
-      stderrText += (stderrText ? "\n" : "") + clean.slice(0, 500);
-      this.store.appendTaskLog(taskId, "stderr", clean);
-      this.onBroadcast({ type: "task_updated", data: task });
-    });
-
-    child.on("error", (err) => {
-      this.activeProcesses.delete(taskId);
-      task.status = "failed";
-      task.finishedAt = new Date().toISOString();
-      task.errorMessage = redactString(err.message);
-      this.store.upsertTask(task);
-      const evt = this.store.recordCustomEvent(
-        role.roleId,
-        "orchestrator.task_failed",
-        "error",
-        "Gagal menjalankan agy CLI",
-        { source: "orchestrator", taskId, error: task.errorMessage }
-      );
-      this.onBroadcast({ type: "event", data: evt.event, agent: evt.agent });
-      this.onBroadcast({ type: "task_updated", data: task });
-      input.onComplete?.(task);
-    });
-
-    child.on("close", (code) => {
-      if (stdoutBuffer.trim()) {
-        processLine(stdoutBuffer);
-        stdoutBuffer = "";
-      }
-      this.activeProcesses.delete(taskId);
+    const spawnAttempt = (attempt: number) => {
       if (task.status === "cancelled") return;
-      task.finishedAt = new Date().toISOString();
-      if (code === 0 && !resultFailed) {
-        if (!task.outputLog && task.conversationId) {
-          const fallback = readTranscriptFallback(task.conversationId);
-          if (fallback) task.outputLog = fallback;
-        }
-        const detected = detectAgentQuestion(task.outputLog ?? "");
-        const usedAskTool = (task.logs ?? []).some((l) => /ask_question|notify_user/i.test(l.text));
+      const child = spawn(cli, args, {
+        cwd: this.workspaceRoot,
+        stdio: ["ignore", "pipe", "pipe"],
+        env: { ...process.env }
+      });
+      task.pid = child.pid ?? null;
+      this.activeProcesses.set(taskId, child);
 
-        if (detected.isQuestion || usedAskTool) {
-          task.status = "waiting_input";
-          task.pendingQuestion = detected.question || "Agent membutuhkan jawaban atau konfirmasi darimu.";
-          task.quickReplies = detected.quickReplies;
-          task.summary = `✋ Menunggu jawabanmu: ${task.pendingQuestion.slice(0, 220)}`;
-          this.store.appendTaskLog(taskId, "route", `✋ Agent menunggu jawaban user: ${task.pendingQuestion.slice(0, 160)}`);
-          this.store.upsertTask(task);
-          const evt = this.store.recordCustomEvent(
-            role.roleId,
-            "orchestrator.waiting_input",
-            "waiting_approval",
-            "✋ Butuh jawabanmu...",
-            { source: "orchestrator", taskId, conversationId: task.conversationId }
-          );
-          this.onBroadcast({ type: "event", data: evt.event, agent: evt.agent });
-        } else {
-          task.status = "completed";
-          task.pendingQuestion = null;
-          task.quickReplies = [];
-          task.summary = lastSummary || task.outputLog?.slice(0, 300) || "Tugas selesai.";
-          this.store.appendTaskLog(
-            taskId,
-            "info",
-            `Selesai (exit 0${task.totalTokens ? `, ${task.totalTokens.toLocaleString("id-ID")} token` : ""}).`
-          );
-          this.store.upsertTask(task);
-          const evt = this.store.recordCustomEvent(
-            role.roleId,
-            "orchestrator.task_completed",
-            "done",
-            "Tugas selesai!",
-            { source: "orchestrator", taskId, conversationId: task.conversationId }
-          );
-          this.onBroadcast({ type: "event", data: evt.event, agent: evt.agent });
+      let stdoutBuffer = "";
+      let lastSummary = "";
+      let stderrText = "";
+      let resultFailed = false;
+      let lastStreamPushAt = 0;
+
+      const processLine = (line: string) => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        try {
+          const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+          const resultObj =
+            parsed.result && typeof parsed.result === "object"
+              ? (parsed.result as Record<string, unknown>)
+              : null;
+          const stepObj =
+            parsed.step_update && typeof parsed.step_update === "object"
+              ? (parsed.step_update as Record<string, unknown>)
+              : null;
+
+          const convId =
+            (typeof parsed.conversationId === "string" && parsed.conversationId) ||
+            (typeof parsed.conversation_id === "string" && parsed.conversation_id) ||
+            (typeof resultObj?.conversation_id === "string" && resultObj.conversation_id) ||
+            (typeof stepObj?.conversation_id === "string" && stepObj.conversation_id) ||
+            null;
+          if (convId && !task.conversationId) {
+            task.conversationId = convId;
+            this.store.bindConversationToRole(convId, role.roleId);
+            this.store.appendTaskLog(taskId, "info", `Sesi agy aktif (conversation: ${convId.slice(0, 8)}...)`);
+            this.onBroadcast({ type: "task_updated", data: task });
+          }
+
+          if (stepObj && typeof stepObj.step_type === "string" && stepObj.step_type !== "user_input") {
+            const stState = typeof stepObj.state === "string" ? stepObj.state : "";
+            if (stepObj.step_type !== "agent_response") {
+              this.store.appendTaskLog(taskId, "tool", `Step #${stepObj.step_index ?? "?"}: ${stepObj.step_type} (${stState})`);
+              this.onBroadcast({ type: "task_updated", data: task });
+            }
+          }
+
+          if (stepObj && typeof stepObj.text_delta === "string" && stepObj.text_delta) {
+            const nextLog = (task.outputLog ?? "") + redactString(stepObj.text_delta);
+            task.outputLog = nextLog.slice(-8000);
+            const nowMs = Date.now();
+            if (nowMs - lastStreamPushAt >= 280) {
+              lastStreamPushAt = nowMs;
+              this.store.upsertTask(task);
+              this.onBroadcast({ type: "task_updated", data: task });
+            }
+          }
+
+          if (stepObj && typeof stepObj.error === "string" && stepObj.error) {
+            const errText = redactString(stepObj.error);
+            this.store.appendTaskLog(taskId, "error", errText);
+            task.errorMessage = errText.slice(0, 400);
+            this.onBroadcast({ type: "task_updated", data: task });
+          }
+
+          if (resultObj && (resultObj.status === "ERROR" || (typeof resultObj.error === "string" && resultObj.error))) {
+            resultFailed = true;
+            const errStr =
+              typeof resultObj.error === "string" && resultObj.error.trim()
+                ? redactString(resultObj.error).slice(0, 400)
+                : "CLI mengembalikan status ERROR";
+            task.errorMessage = errStr;
+            this.store.appendTaskLog(taskId, "error", errStr);
+            if (!task.outputLog) {
+              task.outputLog = `[Error] ${errStr}`;
+            }
+          }
+
+          const usageObj =
+            (resultObj?.usage && typeof resultObj.usage === "object"
+              ? (resultObj.usage as Record<string, unknown>)
+              : null) ||
+            (stepObj?.usage && typeof stepObj.usage === "object"
+              ? (stepObj.usage as Record<string, unknown>)
+              : null);
+          if (usageObj && typeof usageObj.total_tokens === "number") {
+            task.totalTokens = usageObj.total_tokens;
+          }
+          const textCandidate =
+            (typeof resultObj?.response === "string" && resultObj.response) ||
+            (typeof parsed.result === "string" && parsed.result) ||
+            (typeof parsed.text === "string" && parsed.text) ||
+            (typeof parsed.message === "string" && parsed.message);
+          if (textCandidate) {
+            lastSummary = redactString(textCandidate).slice(0, 400);
+            if (!task.outputLog) {
+              task.outputLog = redactString(textCandidate).slice(0, 8000);
+            }
+          }
+        } catch {
+          // Ignore non-JSON lines defensively (TR-02)
         }
-      } else {
+      };
+
+      child.stdout?.on("data", (chunk: Buffer) => {
+        stdoutBuffer += chunk.toString("utf-8");
+        const lines = stdoutBuffer.split("\n");
+        stdoutBuffer = lines.pop() ?? "";
+        for (const line of lines) {
+          processLine(line);
+        }
+      });
+
+      child.stderr?.on("data", (chunk: Buffer) => {
+        const clean = redactString(chunk.toString("utf-8")).trim();
+        if (!clean) return;
+        stderrText += (stderrText ? "\n" : "") + clean.slice(0, 500);
+        this.store.appendTaskLog(taskId, "stderr", clean);
+        this.onBroadcast({ type: "task_updated", data: task });
+      });
+
+      child.on("error", (err) => {
+        this.activeProcesses.delete(taskId);
         task.status = "failed";
-        task.errorMessage = task.errorMessage || stderrText || `agy exited with code ${code}`;
-        this.store.appendTaskLog(taskId, "error", task.errorMessage);
+        task.finishedAt = new Date().toISOString();
+        task.errorMessage = redactString(err.message);
         this.store.upsertTask(task);
         const evt = this.store.recordCustomEvent(
           role.roleId,
           "orchestrator.task_failed",
           "error",
-          `Error (exit ${code ?? "?"})`,
+          "Gagal menjalankan agy CLI",
           { source: "orchestrator", taskId, error: task.errorMessage }
         );
         this.onBroadcast({ type: "event", data: evt.event, agent: evt.agent });
-      }
-      this.onBroadcast({ type: "task_updated", data: task });
-      input.onComplete?.(task);
-    });
+        this.onBroadcast({ type: "task_updated", data: task });
+        input.onComplete?.(task);
+      });
+
+      child.on("close", (code) => {
+        if (stdoutBuffer.trim()) {
+          processLine(stdoutBuffer);
+          stdoutBuffer = "";
+        }
+        this.activeProcesses.delete(taskId);
+        if (task.status === "cancelled") return;
+
+        // Auto-retry transient agy backend startup collision ("empty conversation id")
+        const combinedErr = `${task.errorMessage ?? ""} ${stderrText}`;
+        const isTransientStartErr = /empty conversation id|failed to start conversation/i.test(combinedErr);
+        if ((code !== 0 || resultFailed) && isTransientStartErr && attempt < 2) {
+          const delayMs = attempt === 0 ? 3000 : 5000;
+          task.errorMessage = null;
+          task.outputLog = "";
+          task.finishedAt = null;
+          task.status = "running";
+          this.store.appendTaskLog(
+            taskId,
+            "info",
+            `agy backend sibuk (empty conversation id) — retry otomatis ${attempt + 1}/2 dalam ${delayMs / 1000} detik...`
+          );
+          this.store.upsertTask(task);
+          this.onBroadcast({ type: "task_updated", data: task });
+          const retryTimer = setTimeout(() => spawnAttempt(attempt + 1), delayMs);
+          retryTimer.unref();
+          return;
+        }
+
+        task.finishedAt = new Date().toISOString();
+        if (code === 0 && !resultFailed) {
+          if (!task.outputLog && task.conversationId) {
+            const fallback = readTranscriptFallback(task.conversationId);
+            if (fallback) task.outputLog = fallback;
+          }
+          const detected = detectAgentQuestion(task.outputLog ?? "");
+          const usedAskTool = (task.logs ?? []).some((l) => /ask_question|notify_user/i.test(l.text));
+
+          if (detected.isQuestion || usedAskTool) {
+            task.status = "waiting_input";
+            task.pendingQuestion = detected.question || "Agent membutuhkan jawaban atau konfirmasi darimu.";
+            task.quickReplies = detected.quickReplies;
+            task.summary = `✋ Menunggu jawabanmu: ${task.pendingQuestion.slice(0, 220)}`;
+            this.store.appendTaskLog(taskId, "route", `✋ Agent menunggu jawaban user: ${task.pendingQuestion.slice(0, 160)}`);
+            this.store.upsertTask(task);
+            const evt = this.store.recordCustomEvent(
+              role.roleId,
+              "orchestrator.waiting_input",
+              "waiting_approval",
+              "✋ Butuh jawabanmu...",
+              { source: "orchestrator", taskId, conversationId: task.conversationId }
+            );
+            this.onBroadcast({ type: "event", data: evt.event, agent: evt.agent });
+          } else {
+            task.status = "completed";
+            task.pendingQuestion = null;
+            task.quickReplies = [];
+            task.summary = lastSummary || task.outputLog?.slice(0, 300) || "Tugas selesai.";
+            this.store.appendTaskLog(
+              taskId,
+              "info",
+              `Selesai (exit 0${task.totalTokens ? `, ${task.totalTokens.toLocaleString("id-ID")} token` : ""}).`
+            );
+            this.store.upsertTask(task);
+            const evt = this.store.recordCustomEvent(
+              role.roleId,
+              "orchestrator.task_completed",
+              "done",
+              "Tugas selesai!",
+              { source: "orchestrator", taskId, conversationId: task.conversationId }
+            );
+            this.onBroadcast({ type: "event", data: evt.event, agent: evt.agent });
+          }
+        } else {
+          task.status = "failed";
+          task.errorMessage = task.errorMessage || stderrText || `agy exited with code ${code}`;
+          this.store.appendTaskLog(taskId, "error", task.errorMessage);
+          this.store.upsertTask(task);
+          const evt = this.store.recordCustomEvent(
+            role.roleId,
+            "orchestrator.task_failed",
+            "error",
+            `Error (exit ${code ?? "?"})`,
+            { source: "orchestrator", taskId, error: task.errorMessage }
+          );
+          this.onBroadcast({ type: "event", data: evt.event, agent: evt.agent });
+        }
+        this.onBroadcast({ type: "task_updated", data: task });
+        input.onComplete?.(task);
+      });
+    };
+
+    spawnAttempt(0);
 
     return { task, deduplicated: false };
   }
@@ -877,10 +906,10 @@ export class TaskOrchestrator {
       this.onBroadcast({ type: "event", data: doneEvt.event, agent: doneEvt.agent });
       this.onBroadcast({ type: "task_updated", data: routingTask });
 
-      // Wait 1.5s before spawning the first assigned role so agy CLI avoids concurrent session collisions
+      // Wait 2.5s before spawning the first assigned role so agy CLI finishes closing the router session cleanly
       const timer = setTimeout(() => {
         this.executeMissionSequential(stepsWithDirs);
-      }, 1500);
+      }, 2500);
       timer.unref();
     };
 
