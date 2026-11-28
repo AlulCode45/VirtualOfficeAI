@@ -44,8 +44,18 @@ Watch your AI team (**Owner**, **Project Manager**, **Frontend**, **Backend**, *
 
 ---
 
-## Quick Start (1 Command)
+## Setup & Quick Start
 
+### 1. Clone & Verify Prerequisites
+```bash
+git clone https://github.com/AlulCode45/VirtualOfficeAI.git
+cd VirtualOfficeAI
+
+node -v          # Requires Node.js v20+
+agy --version    # Requires Antigravity CLI (agy) in PATH
+```
+
+### 2. Install & Launch (1 Command)
 ```bash
 npm install
 npm run office
@@ -58,6 +68,25 @@ Starts all local services together (press `Ctrl+C` once to stop everything clean
 | **Virtual Office 2D HQ** | `http://127.0.0.1:5173/` |
 | **Live Task Monitor Server** | `http://127.0.0.1:4174/` |
 | **Bridge & Orchestrator API** | `http://127.0.0.1:4173` |
+
+### 3. Optional Configuration (Environment Variables & Custom Audio)
+
+| Variable | Default | Description |
+|---|---|---|
+| `VO_PORT` | `4173` | Local Bridge & WebSocket server port |
+| `VO_MONITOR_PORT` | `4174` | Dedicated Live Task Monitor server port |
+| `VO_WORKSPACE_ROOT` | Current repo | Target project workspace for agent orchestration |
+| `VO_HOOK_TIMEOUT_MS` | `120` | Hard fail-open timeout for `scripts/vo-hook.mjs` |
+
+- **Run against another project directly**:
+  ```bash
+  node scripts/start-office.mjs --workspace /path/to/your-project
+  ```
+- **Custom local MP3 playlist (optional)**:
+  ```bash
+  mkdir -p assets/audio
+  # Drop your .mp3 / .ogg / .wav files into assets/audio/ (auto-ignored by Git)
+  ```
 
 ---
 

@@ -44,8 +44,18 @@
 
 ---
 
-## 快速开始（一条命令启动）
+## 安装配置与快速开始
 
+### 1. 克隆仓库并检查环境
+```bash
+git clone https://github.com/AlulCode45/VirtualOfficeAI.git
+cd VirtualOfficeAI
+
+node -v          # 需要 Node.js v20+
+agy --version    # 需要已在 PATH 中安装 Antigravity CLI (agy)
+```
+
+### 2. 安装依赖并一键启动
 ```bash
 npm install
 npm run office
@@ -58,6 +68,25 @@ npm run office
 | **Virtual Office 2D HQ（主界面）** | `http://127.0.0.1:5173/` |
 | **Live Task Monitor Server（任务监控台）** | `http://127.0.0.1:4174/` |
 | **Bridge & Orchestrator API** | `http://127.0.0.1:4173` |
+
+### 3. 可选配置（环境变量与本地 MP3 音乐）
+
+| 环境变量 | 默认值 | 说明 |
+|---|---|---|
+| `VO_PORT` | `4173` | 本地 Bridge 与 WebSocket 服务端口 |
+| `VO_MONITOR_PORT` | `4174` | 独立任务监控台端口 |
+| `VO_WORKSPACE_ROOT` | 当前仓库 | 智能体执行任务的目标项目目录 |
+| `VO_HOOK_TIMEOUT_MS` | `120` | `scripts/vo-hook.mjs` 的 *fail-open* 硬超时时间（毫秒） |
+
+- **直接指定其他项目目录启动**：
+  ```bash
+  node scripts/start-office.mjs --workspace /path/to/your-project
+  ```
+- **添加本地自定义 MP3 背景音乐（可选）**：
+  ```bash
+  mkdir -p assets/audio
+  # 将 .mp3 / .ogg / .wav 文件放入 assets/audio/（已自动加入 .gitignore）
+  ```
 
 ---
 

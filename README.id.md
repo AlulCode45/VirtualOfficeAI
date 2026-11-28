@@ -44,8 +44,18 @@ Pantau tim AI-mu (**Owner**, **Project Manager**, **Frontend**, **Backend**, **Q
 
 ---
 
-## Mulai Cepat (1 Perintah)
+## Setup & Mulai Cepat
 
+### 1. Clone & Cek Prasyarat
+```bash
+git clone https://github.com/AlulCode45/VirtualOfficeAI.git
+cd VirtualOfficeAI
+
+node -v          # Wajib Node.js v20+
+agy --version    # Wajib Antigravity CLI (agy) tersedia di PATH
+```
+
+### 2. Install & Jalankan (1 Perintah)
 ```bash
 npm install
 npm run office
@@ -58,6 +68,25 @@ Menjalankan seluruh layanan lokal sekaligus (tekan `Ctrl+C` sekali untuk menghen
 | **Virtual Office 2D HQ** | `http://127.0.0.1:5173/` |
 | **Live Task Monitor Server** | `http://127.0.0.1:4174/` |
 | **Bridge & Orchestrator API** | `http://127.0.0.1:4173` |
+
+### 3. Konfigurasi Opsional (Environment Variables & Audio Lokal)
+
+| Variabel | Default | Keterangan |
+|---|---|---|
+| `VO_PORT` | `4173` | Port Bridge Server & WebSocket lokal |
+| `VO_MONITOR_PORT` | `4174` | Port Live Task Monitor Server |
+| `VO_WORKSPACE_ROOT` | Repo saat ini | Folder proyek target untuk eksekusi agent |
+| `VO_HOOK_TIMEOUT_MS` | `120` | Batas timeout *fail-open* pada `scripts/vo-hook.mjs` |
+
+- **Jalankan langsung untuk workspace proyek lain**:
+  ```bash
+  node scripts/start-office.mjs --workspace /path/ke/proyek-lain
+  ```
+- **Playlist MP3 lokal (opsional)**:
+  ```bash
+  mkdir -p assets/audio
+  # Taruh file .mp3 / .ogg / .wav di assets/audio/ (otomatis di-.gitignore)
+  ```
 
 ---
 
