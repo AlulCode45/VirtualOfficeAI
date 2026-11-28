@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
 import { analyzeAndRoutePrompt } from "@vo/shared";
 import { createBridgeServer } from "../src/server.js";
+import { parseAiRoutingJson } from "../src/orchestrator.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WORKSPACE_ROOT = path.resolve(__dirname, "..", "..", "..");
@@ -313,6 +314,31 @@ test("v0.6: 0-token Smart Router and live task log attachment from hooks", async
 
     const updated = bridge.store.getTask(taskId);
     assert.ok(updated?.logs?.some((l) => l.kind === "tool" && l.text.includes("package.json")));
+
+    // 4. AI Router JSON parser handles fenced JSON and validates roleIds
+    const aiRaw = [
+      "```json",
+      JSON.stringify({
+        routingReason: "Proyek kuratorku perlu dianalisis arsitekturnya terlebih dahulu oleh PM.",
+        steps: [
+          {
+            roleId: "pm",
+            title: "Analisis Arsitektur kuratorku",
+            prompt: "Analisa /Project/kuratorku",
+            effort: "medium"
+          }
+        ]
+      }),
+      "```"
+    ].join("\n");
+    const parsedAi = parseAiRoutingJson(aiRaw, roles, "Analisa /Project/kuratorku", "low");
+    assert.ok(parsedAi);
+    assert.equal(parsedAi.steps.length, 1);
+    assert.equal(parsedAi.steps[0].roleId, "pm");
+    assert.equal(parsedAi.steps[0].effort, "medium");
+
+    // 5. Malformed AI JSON returns null cleanly for deterministic fallback
+    assert.equal(parseAiRoutingJson("not valid json", roles, "test", "low"), null);
   } finally {
     await bridge.close();
     fs.rmSync(tmpData, { recursive: true, force: true });

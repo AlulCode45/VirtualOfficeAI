@@ -5,10 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  analyzeAndRoutePrompt,
   extractMentionedPaths,
   redactString,
   type EffortLevel,
   type MissionStep,
+  type RoleProfile,
   type TaskRun
 } from "@vo/shared";
 import type { OfficeStore } from "./store.js";
@@ -73,6 +75,61 @@ function readTranscriptFallback(conversationId: string): string | null {
     // Non-fatal fallback
   }
   return null;
+}
+
+/**
+ * Parses and validates JSON output from the AI Router into concrete MissionSteps.
+ * Returns null if invalid so the caller can gracefully fall back to deterministic routing.
+ */
+export function parseAiRoutingJson(
+  rawText: string,
+  roles: RoleProfile[],
+  fallbackPrompt: string,
+  defaultEffort: EffortLevel
+): { routingReason: string; steps: MissionStep[] } | null {
+  try {
+    const fenced = rawText.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    const candidate = fenced ? fenced[1] : rawText;
+    const start = candidate.indexOf("{");
+    const end = candidate.lastIndexOf("}");
+    if (start === -1 || end <= start) return null;
+
+    const parsed = JSON.parse(candidate.slice(start, end + 1)) as {
+      routingReason?: unknown;
+      steps?: Array<{
+        roleId?: unknown;
+        title?: unknown;
+        prompt?: unknown;
+        effort?: unknown;
+      }>;
+    };
+
+    const available = new Set(roles.map((r) => r.roleId));
+    const fallbackRole = available.has("pm") ? "pm" : (roles[0]?.roleId ?? "pm");
+    const routingReason =
+      typeof parsed.routingReason === "string" && parsed.routingReason.trim()
+        ? parsed.routingReason.trim()
+        : "AI Router menentukan pembagian tugas berdasarkan analisis prompt.";
+
+    if (!Array.isArray(parsed.steps) || parsed.steps.length === 0) return null;
+
+    const validEfforts = new Set<EffortLevel>(["low", "medium", "high"]);
+    const steps: MissionStep[] = parsed.steps.slice(0, 5).map((s, idx) => {
+      const roleId = typeof s.roleId === "string" && available.has(s.roleId) ? s.roleId : fallbackRole;
+      const title =
+        typeof s.title === "string" && s.title.trim() ? s.title.trim() : `Langkah ${idx + 1} (${roleId.toUpperCase()})`;
+      const prompt = typeof s.prompt === "string" && s.prompt.trim() ? s.prompt.trim() : fallbackPrompt;
+      const effort =
+        typeof s.effort === "string" && validEfforts.has(s.effort as EffortLevel)
+          ? (s.effort as EffortLevel)
+          : defaultEffort;
+      return { roleId, title, prompt, effort, routingReason };
+    });
+
+    return { routingReason, steps };
+  } catch {
+    return null;
+  }
 }
 
 export interface DispatchTaskInput {
@@ -452,6 +509,230 @@ export class TaskOrchestrator {
 
     runAt(0, "");
     return firstTasks;
+  }
+
+  /**
+   * AI-powered Stage 2 Routing:
+   * Uses `agy -p --effort low` to analyze the user's prompt against all available roles (including custom hired roles),
+   * streams live routing logs, then executes the resulting role assignment sequentially.
+   * Automatically falls back to deterministic `analyzeAndRoutePrompt` if AI CLI fails or times out.
+   */
+  public dispatchSmartWithAI(
+    promptText: string,
+    effort: EffortLevel = "low"
+  ): { routingTask: TaskRun; detectedPaths: string[] } {
+    const roles = this.store.getRoles();
+    const routerRoleId = roles.some((r) => r.roleId === "pm") ? "pm" : (roles[0]?.roleId ?? "pm");
+    const detectedPaths = extractMentionedPaths(promptText);
+    const { found: extraDirs, missing: missingDirs } = resolveExistingDirs(detectedPaths);
+    const nowIso = new Date().toISOString();
+    const taskId = `route_${crypto.randomBytes(5).toString("hex")}`;
+
+    const initialLogs: NonNullable<TaskRun["logs"]> = [
+      {
+        ts: nowIso,
+        kind: "route",
+        text: "🧠 AI Router (agy --effort low) sedang menganalisis prompt untuk menentukan role yang paling tepat..."
+      }
+    ];
+    if (extraDirs.length > 0) {
+      initialLogs.push({ ts: nowIso, kind: "info", text: `Folder eksternal terdeteksi: ${extraDirs.join(", ")}` });
+    }
+    if (missingDirs.length > 0) {
+      initialLogs.push({
+        ts: nowIso,
+        kind: "stderr",
+        text: `Path tidak ditemukan di disk: ${missingDirs.join(", ")} (akan diteruskan ke analisis agar dilaporkan)`
+      });
+    }
+
+    const routingTask: TaskRun = {
+      taskId,
+      clientRequestId: crypto.randomUUID(),
+      roleId: routerRoleId,
+      conversationId: null,
+      prompt: redactString(promptText),
+      routingReason: "🧠 AI Router sedang menganalisis prompt & memilih role tim...",
+      extraDirs,
+      model: "default",
+      effort: "low",
+      status: "running",
+      pid: null,
+      startedAt: nowIso,
+      finishedAt: null,
+      summary: null,
+      outputLog: "",
+      logs: initialLogs,
+      filesTouched: [],
+      errorMessage: null,
+      totalTokens: null
+    };
+    this.store.upsertTask(routingTask);
+
+    const startEvt = this.store.recordCustomEvent(
+      routerRoleId,
+      "orchestrator.ai_routing_started",
+      "thinking",
+      "AI menganalisis assign role...",
+      { source: "orchestrator", taskId }
+    );
+    this.onBroadcast({ type: "event", data: startEvt.event, agent: startEvt.agent });
+    this.onBroadcast({ type: "task_updated", data: routingTask });
+
+    const roleCatalog = roles.map((r) => `- "${r.roleId}": ${r.name} (${r.title})`).join("\n");
+    const routerInstruction = [
+      `Kamu adalah AI Router untuk Virtual Office AI. Analisis prompt user di bawah dan tentukan role mana yang paling tepat mengerjakannya.`,
+      `Daftar role yang tersedia:`,
+      roleCatalog,
+      ``,
+      `Aturan penting:`,
+      `1. Jika prompt berupa analisis, audit, review, riset, atau pertanyaan tentang proyek/kode, cukup assign 1 role yang paling relevan (JANGAN memaksa 4 role sekaligus).`,
+      `2. Jika prompt berupa implementasi lintas frontend & backend (fullstack), pecah menjadi beberapa langkah berurutan (maksimal 4 langkah).`,
+      `3. Pertahankan path folder asli yang disebut user di dalam prompt langkah.`,
+      `4. Balas HANYA dengan JSON valid tanpa teks tambahan di luar JSON:`,
+      `{"routingReason":"alasan singkat dalam bahasa yang sama dengan user","steps":[{"roleId":"...","title":"...","prompt":"instruksi spesifik untuk role ini","effort":"${effort}"}]}`,
+      ``,
+      `Prompt user:`,
+      promptText
+    ].join("\n");
+
+    const cli = process.env.VO_AGY_BIN || "agy";
+    const child = spawn(cli, ["-p", "--output-format", "stream-json", "--effort", "low", routerInstruction], {
+      cwd: this.workspaceRoot,
+      env: { ...process.env, VO_ROLE: routerRoleId, VO_TASK_ID: taskId },
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    routingTask.pid = child.pid ?? null;
+    this.activeProcesses.set(taskId, child);
+
+    let stdoutBuffer = "";
+    let aiText = "";
+    let settled = false;
+
+    const finalizeAndExecute = (
+      decision: { routingReason: string; steps: MissionStep[] },
+      usedFallback: boolean
+    ) => {
+      if (settled) return;
+      settled = true;
+      this.activeProcesses.delete(taskId);
+
+      // Attach detected extraDirs to every step so downstream agents can read external folders
+      const stepsWithDirs: MissionStep[] = decision.steps.map((s) => ({
+        ...s,
+        routingReason: decision.routingReason,
+        extraDirs: detectedPaths.length > 0 ? detectedPaths : s.extraDirs
+      }));
+
+      const roleList = stepsWithDirs.map((s) => s.roleId.toUpperCase()).join(" → ");
+      const header = usedFallback ? "⚡ Fallback Router" : "🧠 AI Router";
+      routingTask.status = "completed";
+      routingTask.finishedAt = new Date().toISOString();
+      routingTask.routingReason = `${header}: ${decision.routingReason}`;
+      routingTask.summary = `Assign ke: ${roleList} — ${decision.routingReason}`;
+      routingTask.outputLog = [
+        `### Keputusan Routing (${header})`,
+        `- **Alasan**: ${decision.routingReason}`,
+        `- **Urutan Assign**: ${roleList}`,
+        ``,
+        ...stepsWithDirs.map((s, i) => `${i + 1}. **${s.roleId.toUpperCase()}** — ${s.title}`)
+      ].join("\n");
+
+      this.store.appendTaskLog(taskId, "route", `${header} selesai → Assign ke: ${roleList}`);
+      this.store.upsertTask(routingTask);
+
+      const doneEvt = this.store.recordCustomEvent(
+        routerRoleId,
+        "orchestrator.ai_routing_completed",
+        "done",
+        `Assign ke ${roleList}`,
+        { source: "orchestrator", taskId }
+      );
+      this.onBroadcast({ type: "event", data: doneEvt.event, agent: doneEvt.agent });
+      this.onBroadcast({ type: "task_updated", data: routingTask });
+
+      // Wait 1.5s before spawning the first assigned role so agy CLI avoids concurrent session collisions
+      const timer = setTimeout(() => {
+        this.executeMissionSequential(stepsWithDirs);
+      }, 1500);
+      timer.unref();
+    };
+
+    // Safety timeout (25s) so routing never hangs indefinitely
+    const routeTimeout = setTimeout(() => {
+      if (settled) return;
+      if (!child.killed) child.kill("SIGTERM");
+      this.store.appendTaskLog(taskId, "stderr", "AI Router timeout (25s) -> fallback ke rule-based router.");
+      const fb = analyzeAndRoutePrompt(promptText, roles, effort);
+      finalizeAndExecute({ routingReason: fb.routingReason, steps: fb.steps }, true);
+    }, 25000);
+    routeTimeout.unref();
+
+    const processLine = (rawLine: string) => {
+      const line = rawLine.trim();
+      if (!line) return;
+      try {
+        const msg = JSON.parse(line) as Record<string, unknown>;
+        if (typeof msg.conversation_id === "string" && !routingTask.conversationId) {
+          routingTask.conversationId = msg.conversation_id;
+        }
+        if (typeof msg.content === "string" && msg.content.trim()) {
+          aiText = msg.content.trim();
+        } else if (typeof msg.text === "string" && msg.text.trim()) {
+          aiText += msg.text;
+        }
+      } catch {
+        aiText += line;
+      }
+    };
+
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdoutBuffer += chunk.toString("utf-8");
+      const lines = stdoutBuffer.split("\n");
+      stdoutBuffer = lines.pop() ?? "";
+      for (const line of lines) processLine(line);
+    });
+
+    child.stderr.on("data", (chunk: Buffer) => {
+      const text = redactString(chunk.toString("utf-8")).trim();
+      if (text) {
+        this.store.appendTaskLog(taskId, "stderr", text.slice(0, 300));
+        this.onBroadcast({ type: "task_updated", data: routingTask });
+      }
+    });
+
+    child.on("error", (err) => {
+      clearTimeout(routeTimeout);
+      this.store.appendTaskLog(taskId, "stderr", `AI Router CLI error (${err.message}) -> fallback ke rule-based router.`);
+      const fb = analyzeAndRoutePrompt(promptText, roles, effort);
+      finalizeAndExecute({ routingReason: fb.routingReason, steps: fb.steps }, true);
+    });
+
+    child.on("close", () => {
+      clearTimeout(routeTimeout);
+      if (stdoutBuffer.trim()) {
+        processLine(stdoutBuffer);
+        stdoutBuffer = "";
+      }
+      if (!aiText.trim() && routingTask.conversationId) {
+        const transcript = readTranscriptFallback(routingTask.conversationId);
+        if (transcript) aiText = transcript;
+      }
+      const parsed = parseAiRoutingJson(aiText, roles, promptText, effort);
+      if (parsed) {
+        finalizeAndExecute(parsed, false);
+      } else {
+        this.store.appendTaskLog(
+          taskId,
+          "info",
+          "Output AI Router tidak berbentuk JSON valid -> fallback ke rule-based router."
+        );
+        const fb = analyzeAndRoutePrompt(promptText, roles, effort);
+        finalizeAndExecute({ routingReason: fb.routingReason, steps: fb.steps }, true);
+      }
+    });
+
+    return { routingTask, detectedPaths };
   }
 
   public cancelTask(taskId: string): TaskRun | null {

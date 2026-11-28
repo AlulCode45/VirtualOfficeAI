@@ -476,9 +476,9 @@ export const App: React.FC = () => {
             type="button"
             className={`target-chip ${targetMode === "auto" ? "active" : ""}`}
             onClick={() => setTargetMode("auto")}
-            title="Analisis prompt otomatis -> pilih role paling tepat -> tampilkan live log & output"
+            title="AI Router menganalisis prompt -> assign ke role paling tepat -> tampilkan live log & output"
           >
-            &#9889; Auto-Assign
+            &#129504; AI Auto-Assign
           </button>
           {roles.map((r) => {
             const ag = agents.find((a) => a.roleId === r.roleId);
@@ -524,7 +524,7 @@ export const App: React.FC = () => {
             onChange={(e) => setPrompt(e.target.value)}
             placeholder={
               targetMode === "auto"
-                ? `Ketik perintah (mis. "Analisa project /Project/kuratorku") — sistem otomatis assign role...`
+                ? `Ketik perintah (mis. "Analisa project /Project/kuratorku") — AI otomatis analisis & assign role...`
                 : `Ketik perintah langsung ke ${targetMode.toUpperCase()}...`
             }
           />

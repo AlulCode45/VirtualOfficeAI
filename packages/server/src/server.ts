@@ -307,12 +307,29 @@ export function createBridgeServer(options: BridgeServerOptions) {
       }
 
       if (req.method === "POST" && pathname === "/api/v1/dispatch/smart") {
-        const body = (await readJsonBody(req)) as { prompt?: string; effort?: EffortLevel };
+        const body = (await readJsonBody(req)) as {
+          prompt?: string;
+          effort?: EffortLevel;
+          useAiRouter?: boolean;
+        };
         const prompt = (body.prompt ?? "").trim();
         if (!prompt) return sendJson(res, 422, { error: "Prompt tidak boleh kosong" });
+
+        // Default: use real AI Router (agy --effort low) with automatic deterministic fallback
+        if (body.useAiRouter !== false) {
+          const { routingTask, detectedPaths } = orchestrator.dispatchSmartWithAI(prompt, body.effort ?? "low");
+          return sendJson(res, 202, {
+            mode: "ai_routing",
+            routingTaskId: routingTask.taskId,
+            routingReason: routingTask.routingReason,
+            detectedPaths
+          });
+        }
+
         const decision = analyzeAndRoutePrompt(prompt, store.getRoles(), body.effort ?? "low");
         const dispatched = orchestrator.executeMissionSequential(decision.steps);
         return sendJson(res, 201, {
+          mode: "rule_based",
           intent: decision.intent,
           routingReason: decision.routingReason,
           detectedPaths: decision.detectedPaths,
