@@ -14,6 +14,7 @@ import type { LightingMode } from "./canvas/pixelOfficeBg";
 import type { OfficeTheme } from "./canvas/officeAtmosphere";
 import { soundEngine, type LocalAudioTrack } from "./audio/soundEngine";
 import { HireRoleModal, MissionModal } from "./components/RoleModals";
+import { FormattedOutput } from "./components/FormattedOutput";
 
 const ROLE_ICON: Record<string, string> = {
   owner: "OW",
@@ -755,7 +756,11 @@ export const App: React.FC = () => {
                         )}
                       </div>
                       {t.outputLog && (
-                        <pre className="live-output-box">{t.outputLog}</pre>
+                        <FormattedOutput
+                          text={t.outputLog}
+                          title={`Output ${selectedRole.name} (${t.taskId})`}
+                          compact
+                        />
                       )}
                     </div>
                   ))}
@@ -892,7 +897,12 @@ export const App: React.FC = () => {
                           ))}
                         </div>
                       )}
-                      {t.outputLog && <pre className="live-output-box">{t.outputLog}</pre>}
+                      {t.outputLog && (
+                        <FormattedOutput
+                          text={t.outputLog}
+                          title={`Output ${t.roleId.toUpperCase()} (${t.taskId})`}
+                        />
+                      )}
                       {t.summary && !t.outputLog && <p className="feedback feedback-ok">{t.summary}</p>}
                       {t.errorMessage && <p className="feedback feedback-err">{t.errorMessage}</p>}
                       <div className="srv-meta">
