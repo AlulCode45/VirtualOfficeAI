@@ -181,7 +181,9 @@ export class OfficeStore {
 
   public saveRoleProfile(
     roleId: string,
-    updates: Partial<Pick<RoleProfile, "name" | "title" | "defaultEffort" | "executionMode" | "maxTimeoutSec" | "avatarTheme">> & {
+    updates: Partial<
+      Pick<RoleProfile, "name" | "title" | "defaultModel" | "defaultEffort" | "executionMode" | "maxTimeoutSec" | "avatarTheme">
+    > & {
       skillMarkdown?: string;
     }
   ): RoleProfile {
@@ -192,6 +194,10 @@ export class OfficeStore {
       ...current,
       name: updates.name?.trim() || current.name,
       title: updates.title?.trim() || current.title,
+      defaultModel:
+        typeof updates.defaultModel === "string" && updates.defaultModel.trim()
+          ? updates.defaultModel.trim()
+          : current.defaultModel,
       defaultEffort: updates.defaultEffort ?? current.defaultEffort,
       executionMode: updates.executionMode ?? current.executionMode,
       maxTimeoutSec:
@@ -338,6 +344,17 @@ export class OfficeStore {
     task.logs = logs.slice(-80);
     this.tasks.set(taskId, task);
     return task;
+  }
+
+  public clearFinishedTasks(): number {
+    let removed = 0;
+    for (const [id, t] of this.tasks.entries()) {
+      if (t.status === "completed" || t.status === "failed" || t.status === "cancelled") {
+        this.tasks.delete(id);
+        removed++;
+      }
+    }
+    return removed;
   }
 
   public upsertTask(task: TaskRun): void {

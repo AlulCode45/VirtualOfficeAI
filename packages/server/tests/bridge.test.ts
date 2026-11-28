@@ -368,6 +368,33 @@ test("v0.6: 0-token Smart Router and live task log attachment from hooks", async
 
     const q2 = detectAgentQuestion("Semua unit test sudah lulus dan build berhasil.");
     assert.equal(q2.isQuestion, false);
+
+    // 8. Regression: PUT /api/v1/roles/:id persists defaultModel & POST /api/v1/tasks/clear removes finished tasks
+    const updRoleRes = await fetch(`http://127.0.0.1:${port}/api/v1/roles/pm`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ defaultModel: "gemini-4-neon-medium", defaultEffort: "medium" })
+    });
+    assert.equal(updRoleRes.status, 200);
+    const updRoleData = (await updRoleRes.json()) as { role: { defaultModel: string; defaultEffort: string } };
+    assert.equal(updRoleData.role.defaultModel, "gemini-4-neon-medium");
+    assert.equal(updRoleData.role.defaultEffort, "medium");
+
+    // Restore pm defaultModel to default so workspace office/roles.json stays clean
+    await fetch(`http://127.0.0.1:${port}/api/v1/roles/pm`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ defaultModel: "default", defaultEffort: "low" })
+    });
+
+    bridge.store.upsertTask({
+      ...bridge.store.getTask(taskId)!,
+      status: "completed"
+    });
+    const clearRes = await fetch(`http://127.0.0.1:${port}/api/v1/tasks/clear`, { method: "POST" });
+    assert.equal(clearRes.status, 200);
+    const clearData = (await clearRes.json()) as { removed: number };
+    assert.ok(clearData.removed >= 1);
   } finally {
     await bridge.close();
     fs.rmSync(tmpData, { recursive: true, force: true });

@@ -372,6 +372,12 @@ export function createBridgeServer(options: BridgeServerOptions) {
         return sendJson(res, 200, { tasks: store.getTasks().slice().reverse() });
       }
 
+      if (req.method === "POST" && pathname === "/api/v1/tasks/clear") {
+        const removed = store.clearFinishedTasks();
+        broadcast({ type: "snapshot", data: store.getSnapshot() });
+        return sendJson(res, 200, { removed });
+      }
+
       if (req.method === "GET" && pathname === "/api/v1/audio/tracks") {
         const audioDir = path.resolve(options.workspaceRoot, "assets", "audio");
         if (!fs.existsSync(audioDir)) {

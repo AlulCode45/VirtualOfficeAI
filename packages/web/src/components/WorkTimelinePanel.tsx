@@ -140,6 +140,18 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
           </div>
         </div>
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          {orderedTasks.some((t) => t.status === "completed" || t.status === "failed" || t.status === "cancelled") && (
+            <button
+              type="button"
+              className="btn-ghost-xs"
+              title="Hapus riwayat tugas yang sudah selesai"
+              onClick={() => {
+                fetch("/api/v1/tasks/clear", { method: "POST" }).catch(() => {});
+              }}
+            >
+              Bersihkan
+            </button>
+          )}
           <a href="http://127.0.0.1:4174/" target="_blank" rel="noreferrer" className="btn-popout">
             Monitor &#8599;
           </a>
@@ -203,8 +215,8 @@ export const WorkTimelinePanel: React.FC<WorkTimelinePanelProps> = ({
                 Cukup ketik perintah di <strong>Command Bar bawah</strong> (semudah <code>agy</code> CLI):
               </p>
               <ul>
-                <li>Pilih <strong>★ Tim Urut</strong> untuk mengerjakan otomatis dari <code>PM &rarr; Backend &rarr; Frontend &rarr; QA</code> secara berurutan.</li>
-                <li>Atau pilih 1 role spesifik (<code>PM / BE / FE / QA</code>) untuk tugas cepat.</li>
+                <li>Pilih <strong>🧠 AI Auto-Assign</strong> agar AI otomatis menganalisis prompt, memilih role paling tepat, menampilkan live log, dan output jelas.</li>
+                <li>Atau klik 1 role spesifik (<code>Owner / PM / BE / FE / QA</code>) untuk mengirim perintah langsung.</li>
               </ul>
             </div>
           ) : (

@@ -344,6 +344,7 @@ export class TaskOrchestrator {
     let stdoutBuffer = "";
     let lastSummary = "";
     let stderrText = "";
+    let resultFailed = false;
     let lastStreamPushAt = 0;
 
     const processLine = (line: string) => {
@@ -399,10 +400,16 @@ export class TaskOrchestrator {
           this.onBroadcast({ type: "task_updated", data: task });
         }
 
-        if (resultObj && typeof resultObj.error === "string" && resultObj.error) {
-          task.errorMessage = redactString(resultObj.error).slice(0, 400);
+        if (resultObj && (resultObj.status === "ERROR" || (typeof resultObj.error === "string" && resultObj.error))) {
+          resultFailed = true;
+          const errStr =
+            typeof resultObj.error === "string" && resultObj.error.trim()
+              ? redactString(resultObj.error).slice(0, 400)
+              : "CLI mengembalikan status ERROR";
+          task.errorMessage = errStr;
+          this.store.appendTaskLog(taskId, "error", errStr);
           if (!task.outputLog) {
-            task.outputLog = `[Error] ${task.errorMessage}`;
+            task.outputLog = `[Error] ${errStr}`;
           }
         }
 
@@ -475,7 +482,7 @@ export class TaskOrchestrator {
       this.activeProcesses.delete(taskId);
       if (task.status === "cancelled") return;
       task.finishedAt = new Date().toISOString();
-      if (code === 0) {
+      if (code === 0 && !resultFailed) {
         if (!task.outputLog && task.conversationId) {
           const fallback = readTranscriptFallback(task.conversationId);
           if (fallback) task.outputLog = fallback;
@@ -520,7 +527,8 @@ export class TaskOrchestrator {
         }
       } else {
         task.status = "failed";
-        task.errorMessage = stderrText || `agy exited with code ${code}`;
+        task.errorMessage = task.errorMessage || stderrText || `agy exited with code ${code}`;
+        this.store.appendTaskLog(taskId, "error", task.errorMessage);
         this.store.upsertTask(task);
         const evt = this.store.recordCustomEvent(
           role.roleId,
@@ -762,11 +770,21 @@ export class TaskOrchestrator {
     ].join("\n");
 
     const cli = process.env.VO_AGY_BIN || settings.cliBin || "agy";
-    const routerArgs = ["-p", "--output-format", "stream-json", "--effort", routerEffort];
+    const routerArgs = [
+      "-p",
+      routerInstruction,
+      "--output-format",
+      "stream-json",
+      "--mode",
+      "plan",
+      "--effort",
+      routerEffort,
+      "--print-timeout",
+      `${settings.routerTimeoutSec || 30}s`
+    ];
     if (routerModel && routerModel !== "default" && routerModel !== "auto") {
       routerArgs.push("--model", routerModel);
     }
-    routerArgs.push(routerInstruction);
     const child = spawn(cli, routerArgs, {
       cwd: this.workspaceRoot,
       env: { ...process.env, VO_ROLE: routerRoleId, VO_TASK_ID: taskId },
@@ -783,7 +801,7 @@ export class TaskOrchestrator {
       decision: { routingReason: string; steps: MissionStep[] },
       usedFallback: boolean
     ) => {
-      if (settled) return;
+      if (settled || routingTask.status === "cancelled") return;
       settled = true;
       this.activeProcesses.delete(taskId);
 
@@ -843,13 +861,34 @@ export class TaskOrchestrator {
       if (!line) return;
       try {
         const msg = JSON.parse(line) as Record<string, unknown>;
-        if (typeof msg.conversation_id === "string" && !routingTask.conversationId) {
-          routingTask.conversationId = msg.conversation_id;
+        const resultObj =
+          msg.result && typeof msg.result === "object" ? (msg.result as Record<string, unknown>) : null;
+        const stepObj =
+          msg.step_update && typeof msg.step_update === "object" ? (msg.step_update as Record<string, unknown>) : null;
+
+        const convId =
+          (typeof msg.conversation_id === "string" && msg.conversation_id) ||
+          (typeof msg.conversationId === "string" && msg.conversationId) ||
+          (typeof resultObj?.conversation_id === "string" && resultObj.conversation_id) ||
+          (typeof stepObj?.conversation_id === "string" && stepObj.conversation_id) ||
+          null;
+        if (convId && !routingTask.conversationId) {
+          routingTask.conversationId = convId;
         }
-        if (typeof msg.content === "string" && msg.content.trim()) {
+
+        if (stepObj && typeof stepObj.text_delta === "string" && stepObj.text_delta) {
+          aiText += stepObj.text_delta;
+        }
+        if (resultObj && typeof resultObj.response === "string" && resultObj.response.trim()) {
+          aiText = resultObj.response.trim();
+        } else if (typeof msg.content === "string" && msg.content.trim()) {
           aiText = msg.content.trim();
         } else if (typeof msg.text === "string" && msg.text.trim()) {
           aiText += msg.text;
+        }
+        if (resultObj && typeof resultObj.error === "string" && resultObj.error.trim()) {
+          this.store.appendTaskLog(taskId, "stderr", `AI Router error: ${redactString(resultObj.error).slice(0, 240)}`);
+          this.onBroadcast({ type: "task_updated", data: routingTask });
         }
       } catch {
         aiText += line;

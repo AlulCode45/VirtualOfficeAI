@@ -92,6 +92,7 @@ function renderMonitorHtml(bridgePort: number, officeUrl: string): string {
     .st-completed, .st-done { background: rgba(34,197,94,0.2); color: #86efac; }
     .st-failed, .st-error { background: rgba(239,68,68,0.2); color: #fca5a5; }
     .st-cancelled { background: rgba(148,163,184,0.2); color: #cbd5e1; }
+    .st-waiting_input { background: rgba(251,191,36,0.22); color: #fde68a; border: 1px solid rgba(251,191,36,0.45); }
     .st-queued, .st-thinking, .st-typing, .st-reading, .st-talking { background: rgba(245,158,11,0.2); color: #fcd34d; }
     .st-idle { background: rgba(148,163,184,0.16); color: #94a3b8; }
     .meta { font-size: 11px; color: var(--muted); margin-top: 6px; display: flex; gap: 12px; flex-wrap: wrap; font-family: ui-monospace, monospace; }
@@ -140,6 +141,7 @@ function renderMonitorHtml(bridgePort: number, officeUrl: string): string {
           <div class="filters" id="status-filters">
             <button class="chip active" data-filter="all">All</button>
             <button class="chip" data-filter="running">Running</button>
+            <button class="chip" data-filter="waiting_input">Waiting Input</button>
             <button class="chip" data-filter="completed">Completed</button>
             <button class="chip" data-filter="failed">Failed</button>
             <button class="chip" data-filter="cancelled">Cancelled</button>
