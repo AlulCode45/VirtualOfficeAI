@@ -154,3 +154,54 @@ test("TC-006: Secret redaction & CSWSH Origin rejection", async () => {
     fs.rmSync(tmpData, { recursive: true, force: true });
   }
 });
+
+test("v0.2: Role Trainer skill read, Mission 0-token planner, filesTouched tracking, and roleId validation", async () => {
+  const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), "vo-v02-"));
+  const bridge = createBridgeServer({ workspaceRoot: WORKSPACE_ROOT, dataDir: tmpData });
+  const port = await listenRandomPort(bridge);
+
+  try {
+    // 1. Read role SKILL.md
+    const skillRes = await fetch(`http://127.0.0.1:${port}/api/v1/roles/backend/skill`);
+    assert.equal(skillRes.status, 200);
+    const skillData = (await skillRes.json()) as { skillMarkdown: string };
+    assert.ok(skillData.skillMarkdown.includes("vo-role-backend"));
+
+    // 2. Reject invalid/path-traversal roleId
+    const badRoleRes = await fetch(`http://127.0.0.1:${port}/api/v1/roles`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ roleId: "../evil", name: "Evil", title: "Bad" })
+    });
+    assert.equal(badRoleRes.status, 422);
+
+    // 3. 0-token Mission Planner draft
+    const planRes = await fetch(`http://127.0.0.1:${port}/api/v1/missions/plan`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ goal: "Tambah tombol export CSV" })
+    });
+    assert.equal(planRes.status, 200);
+    const planData = (await planRes.json()) as { tokenCost: number; steps: unknown[] };
+    assert.equal(planData.tokenCost, 0);
+    assert.equal(planData.steps.length, 4);
+
+    // 4. Track recentFiles on edit_file hook
+    await fetch(`http://127.0.0.1:${port}/api/v1/hooks/agy`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hookEventName: "PreToolUse",
+        lastUserInput: "[role:frontend]",
+        toolCall: { name: "edit_file", args: { Path: "/repo/packages/web/src/App.tsx" } }
+      })
+    });
+    const snapRes = await fetch(`http://127.0.0.1:${port}/api/v1/office/state`);
+    const snap = (await snapRes.json()) as { agents: Array<{ roleId: string; recentFiles?: string[] }> };
+    const fe = snap.agents.find((a) => a.roleId === "frontend");
+    assert.ok(fe?.recentFiles?.includes("src/App.tsx"));
+  } finally {
+    await bridge.close();
+    fs.rmSync(tmpData, { recursive: true, force: true });
+  }
+});

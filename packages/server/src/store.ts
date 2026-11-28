@@ -71,6 +71,136 @@ export class OfficeStore {
     return this.roles.find((r) => r.roleId === roleId);
   }
 
+  private resolveSafeSkillPath(roleId: string): string {
+    if (!/^[a-z0-9][a-z0-9_-]{0,28}$/.test(roleId)) {
+      throw new Error("INVALID_ROLE_ID");
+    }
+    const skillsBase = path.resolve(this.workspaceRoot, ".agents", "skills");
+    const skillDir = path.resolve(skillsBase, `vo-role-${roleId}`);
+    if (!skillDir.startsWith(skillsBase + path.sep)) {
+      throw new Error("INVALID_SKILL_PATH");
+    }
+    return path.join(skillDir, "SKILL.md");
+  }
+
+  public getRoleSkillMarkdown(roleId: string): string {
+    const role = this.getRole(roleId);
+    if (!role) throw new Error(`ROLE_NOT_FOUND:${roleId}`);
+    const abs = path.resolve(this.workspaceRoot, role.skillPath);
+    if (fs.existsSync(abs)) {
+      return fs.readFileSync(abs, "utf-8");
+    }
+    return `---\nname: vo-role-${role.roleId}\ndescription: ${role.title}\n---\n# Role: ${role.name}\n- Fokus: ${role.title}\n`;
+  }
+
+  public saveRoleProfile(
+    roleId: string,
+    updates: Partial<Pick<RoleProfile, "name" | "title" | "defaultEffort" | "executionMode" | "maxTimeoutSec" | "avatarTheme">> & {
+      skillMarkdown?: string;
+    }
+  ): RoleProfile {
+    const idx = this.roles.findIndex((r) => r.roleId === roleId);
+    if (idx === -1) throw new Error(`ROLE_NOT_FOUND:${roleId}`);
+    const current = this.roles[idx];
+    const updated: RoleProfile = {
+      ...current,
+      name: updates.name?.trim() || current.name,
+      title: updates.title?.trim() || current.title,
+      defaultEffort: updates.defaultEffort ?? current.defaultEffort,
+      executionMode: updates.executionMode ?? current.executionMode,
+      maxTimeoutSec:
+        typeof updates.maxTimeoutSec === "number" && updates.maxTimeoutSec >= 30
+          ? Math.min(900, updates.maxTimeoutSec)
+          : current.maxTimeoutSec,
+      avatarTheme: updates.avatarTheme ?? current.avatarTheme
+    };
+    this.roles[idx] = updated;
+    this.persistRolesJson();
+
+    if (typeof updates.skillMarkdown === "string") {
+      const skillFile = this.resolveSafeSkillPath(roleId);
+      fs.mkdirSync(path.dirname(skillFile), { recursive: true });
+      fs.writeFileSync(skillFile, updates.skillMarkdown, "utf-8");
+    }
+    return updated;
+  }
+
+  public createRoleProfile(input: {
+    roleId: string;
+    name: string;
+    title: string;
+    shirtColor?: string;
+    defaultEffort?: RoleProfile["defaultEffort"];
+    executionMode?: RoleProfile["executionMode"];
+    skillMarkdown?: string;
+  }): RoleProfile {
+    const roleId = input.roleId.trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9_-]{1,24}$/.test(roleId)) {
+      throw new Error("INVALID_ROLE_ID");
+    }
+    if (this.getRole(roleId)) {
+      throw new Error(`ROLE_EXISTS:${roleId}`);
+    }
+    const name = input.name.trim();
+    if (!name) throw new Error("INVALID_ROLE_NAME");
+
+    const extraIndex = Math.max(0, this.roles.length - 5);
+    const seat = { x: 460 + (extraIndex % 4) * 72, y: 315, facing: "down" as const };
+    const skillRel = `.agents/skills/vo-role-${roleId}/SKILL.md`;
+    const newRole: RoleProfile = {
+      roleId,
+      name,
+      title: input.title.trim() || name,
+      deskZoneId: "zone-eng",
+      seat,
+      avatarTheme: {
+        shirt: input.shirtColor || "#0284C7",
+        accent: "#F59E0B",
+        accessory: "badge"
+      },
+      skillPath: skillRel,
+      defaultModel: "default",
+      defaultEffort: input.defaultEffort ?? "low",
+      maxTimeoutSec: 240,
+      executionMode: input.executionMode ?? "accept-edits",
+      isDefault: false
+    };
+
+    const skillFile = this.resolveSafeSkillPath(roleId);
+    fs.mkdirSync(path.dirname(skillFile), { recursive: true });
+    const md =
+      input.skillMarkdown?.trim() ||
+      `---\nname: vo-role-${roleId}\ndescription: ${newRole.title} agent role for Virtual Office AI.\n---\n# Role: ${newRole.name}\n- **Fokus**: ${newRole.title}\n- **Format Output**: Ringkas, jelas, dan langsung pada solusi.\n`;
+    fs.writeFileSync(skillFile, md + "\n", "utf-8");
+
+    this.roles.push(newRole);
+    this.persistRolesJson();
+
+    const agentId = `agent-${roleId}`;
+    this.agents.set(agentId, {
+      agentId,
+      roleId,
+      conversationId: null,
+      state: "idle",
+      currentTaskId: null,
+      currentTool: null,
+      speechText: null,
+      targetRoleId: null,
+      recentFiles: [],
+      posX: seat.x,
+      posY: seat.y,
+      updatedAt: new Date().toISOString()
+    });
+
+    return newRole;
+  }
+
+  private persistRolesJson(): void {
+    const rolesPath = path.join(this.workspaceRoot, "office", "roles.json");
+    fs.mkdirSync(path.dirname(rolesPath), { recursive: true });
+    fs.writeFileSync(rolesPath, JSON.stringify({ roles: this.roles }, null, 2) + "\n", "utf-8");
+  }
+
   public bindConversationToRole(conversationId: string, roleId: string): void {
     this.conversationToRole.set(conversationId, roleId);
   }
@@ -146,6 +276,29 @@ export class OfficeStore {
       updatedAt: now
     };
 
+    const touchedPath =
+      typeof safePayload.toolCall?.args?.Path === "string"
+        ? safePayload.toolCall.args.Path
+        : typeof safePayload.toolCall?.args?.TargetFile === "string"
+          ? safePayload.toolCall.args.TargetFile
+          : null;
+    const prevFiles = existing.recentFiles ?? [];
+    let recentFiles = prevFiles;
+    if (touchedPath && mapped.toolName && /edit|write|replace/i.test(mapped.toolName)) {
+      const shortName = touchedPath.split(/[\\/]/).slice(-2).join("/");
+      recentFiles = [shortName, ...prevFiles.filter((f) => f !== shortName)].slice(0, 12);
+      const activeTaskId = opts?.taskId ?? existing.currentTaskId;
+      if (activeTaskId) {
+        const t = this.tasks.get(activeTaskId);
+        if (t) {
+          const tf = t.filesTouched ?? [];
+          if (!tf.includes(shortName)) {
+            t.filesTouched = [...tf, shortName].slice(-20);
+          }
+        }
+      }
+    }
+
     const updatedAgent: AgentRuntimeState = {
       ...existing,
       conversationId: safePayload.conversationId ?? existing.conversationId,
@@ -154,6 +307,7 @@ export class OfficeStore {
       currentTool: mapped.toolName,
       speechText: mapped.summary,
       targetRoleId: mapped.targetRoleId,
+      recentFiles,
       updatedAt: now
     };
     this.agents.set(agentId, updatedAgent);

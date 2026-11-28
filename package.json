@@ -9,6 +9,8 @@
     "packages/web"
   ],
   "scripts": {
+    "office": "node scripts/start-office.mjs",
+    "vo:install": "node scripts/vo-install.mjs",
     "typecheck": "tsc -b packages/shared packages/server && npm --workspace @vo/web run typecheck",
     "build": "npm --workspace @vo/shared run build && npm --workspace @vo/server run build && npm --workspace @vo/web run build",
     "dev:server": "npm --workspace @vo/server run dev",

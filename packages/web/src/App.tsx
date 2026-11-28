@@ -12,6 +12,7 @@ import { OfficeCanvas } from "./canvas/OfficeCanvas";
 import { getStateMeta } from "./canvas/pixelSprites";
 import type { LightingMode } from "./canvas/pixelOfficeBg";
 import { soundEngine, type LocalAudioTrack } from "./audio/soundEngine";
+import { HireRoleModal, MissionModal } from "./components/RoleModals";
 
 const ROLE_ICON: Record<string, string> = {
   owner: "OW",
@@ -30,6 +31,11 @@ export const App: React.FC = () => {
   const [showFeed, setShowFeed] = useState(false);
   const [showServerRack, setShowServerRack] = useState(false);
   const [showAudio, setShowAudio] = useState(false);
+  const [showHire, setShowHire] = useState(false);
+  const [showMission, setShowMission] = useState(false);
+  const [cardTab, setCardTab] = useState<"task" | "train">("task");
+  const [skillDraft, setSkillDraft] = useState("");
+  const [skillSaving, setSkillSaving] = useState(false);
   const [musicOn, setMusicOn] = useState(false);
   const [sfxOn, setSfxOn] = useState(true);
   const [volume, setVolume] = useState(0.28);
@@ -55,6 +61,8 @@ export const App: React.FC = () => {
         setShowFeed(false);
         setShowServerRack(false);
         setShowAudio(false);
+        setShowHire(false);
+        setShowMission(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -138,6 +146,8 @@ export const App: React.FC = () => {
               copy[idx] = msg.data;
               return copy;
             });
+          } else if (msg.type === "roles_updated") {
+            setRoles(msg.data);
           }
         } catch {
           // Ignore malformed WS message
@@ -210,8 +220,43 @@ export const App: React.FC = () => {
     if (selectedRole) {
       setEffort(selectedRole.defaultEffort);
       setFeedback(null);
+      setCardTab("task");
+      fetch(`/api/v1/roles/${encodeURIComponent(selectedRole.roleId)}/skill`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && typeof data.skillMarkdown === "string") {
+            setSkillDraft(data.skillMarkdown);
+          }
+        })
+        .catch(() => {});
     }
   }, [selectedRole?.roleId]);
+
+  const handleSaveSkill = async () => {
+    if (!selectedRole) return;
+    setSkillSaving(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/v1/roles/${encodeURIComponent(selectedRole.roleId)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          defaultEffort: effort,
+          skillMarkdown: skillDraft
+        })
+      });
+      if (!res.ok) {
+        const d = await res.json();
+        setFeedback({ kind: "err", text: d.error || "Gagal menyimpan SOP." });
+      } else {
+        setFeedback({ kind: "ok", text: `SOP ${selectedRole.name} tersimpan ke disk!` });
+      }
+    } catch {
+      setFeedback({ kind: "err", text: "Bridge Server tidak dapat dihubungi." });
+    } finally {
+      setSkillSaving(false);
+    }
+  };
 
   const handleDispatch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -301,6 +346,24 @@ export const App: React.FC = () => {
         >
           <span className="orb-icon">&#9654;</span>
           <span className="orb-label">Demo</span>
+        </button>
+
+        <button
+          type="button"
+          className={`hud-orb ${showMission ? "orb-active" : ""}`}
+          onClick={() => {
+            setShowMission((v) => !v);
+            setSelectedRoleId(null);
+            setShowFeed(false);
+            setShowServerRack(false);
+            setShowAudio(false);
+            setShowHire(false);
+          }}
+          title="Team Mission Pipeline (1 Goal -> PM -> Tim)"
+          aria-label="Team Mission Pipeline"
+        >
+          <span className="orb-icon">&#9733;</span>
+          <span className="orb-label">Mission</span>
         </button>
 
         <button
@@ -521,47 +584,110 @@ export const App: React.FC = () => {
             </div>
           </div>
 
-          <form onSubmit={handleDispatch} className="dispatch-form">
-            <textarea
-              rows={2}
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              placeholder={`Beri tugas ke ${selectedRole.name} (dijalankan via agy lokal)...`}
-            />
-            <div className="form-footer">
-              <select
-                aria-label="Effort Level"
-                value={effort}
-                onChange={(e) => setEffort(e.target.value as EffortLevel)}
-              >
-                <option value="low">Effort: Low (Hemat Token)</option>
-                <option value="medium">Effort: Medium</option>
-                <option value="high">Effort: High</option>
-              </select>
-              <button type="submit" className="btn-primary" disabled={dispatching}>
-                {dispatching ? "Mengirim..." : "Kirim Tugas"}
-              </button>
-            </div>
-            {feedback && (
-              <p className={`feedback ${feedback.kind === "err" ? "feedback-err" : "feedback-ok"}`}>
-                {feedback.text}
-              </p>
-            )}
-          </form>
+          <div className="srv-filters" style={{ marginBottom: 8 }}>
+            <button
+              type="button"
+              className={`srv-chip ${cardTab === "task" ? "active" : ""}`}
+              onClick={() => setCardTab("task")}
+            >
+              TUGAS &amp; LIVE OUTPUT
+            </button>
+            <button
+              type="button"
+              className={`srv-chip ${cardTab === "train" ? "active" : ""}`}
+              onClick={() => setCardTab("train")}
+            >
+              TRAIN SOP (SKILL.MD)
+            </button>
+          </div>
 
-          {selectedRoleTasks.length > 0 && (
-            <div className="mini-tasks">
-              {selectedRoleTasks.map((t) => (
-                <div key={t.taskId} className="mini-task-row">
-                  <span className="mini-task-status">{t.status.toUpperCase()}</span>
-                  <span className="mini-task-text">{t.prompt}</span>
-                  {t.status === "running" && (
-                    <button type="button" className="btn-cancel" onClick={() => handleCancelTask(t.taskId)}>
-                      Stop
-                    </button>
-                  )}
+          {cardTab === "task" ? (
+            <>
+              <form onSubmit={handleDispatch} className="dispatch-form">
+                <textarea
+                  rows={2}
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  placeholder={`Beri tugas ke ${selectedRole.name} (dijalankan via agy lokal)...`}
+                />
+                <div className="form-footer">
+                  <select
+                    aria-label="Effort Level"
+                    value={effort}
+                    onChange={(e) => setEffort(e.target.value as EffortLevel)}
+                  >
+                    <option value="low">Effort: Low (Hemat Token)</option>
+                    <option value="medium">Effort: Medium</option>
+                    <option value="high">Effort: High</option>
+                  </select>
+                  <button type="submit" className="btn-primary" disabled={dispatching}>
+                    {dispatching ? "Mengirim..." : "Kirim Tugas"}
+                  </button>
                 </div>
-              ))}
+                {feedback && (
+                  <p className={`feedback ${feedback.kind === "err" ? "feedback-err" : "feedback-ok"}`}>
+                    {feedback.text}
+                  </p>
+                )}
+              </form>
+
+              {selectedAgent?.recentFiles && selectedAgent.recentFiles.length > 0 && (
+                <div className="files-strip">
+                  <span className="cmd-sub">Files diubah:</span>
+                  {selectedAgent.recentFiles.slice(0, 4).map((f) => (
+                    <code key={f} className="file-pill">{f}</code>
+                  ))}
+                </div>
+              )}
+
+              {selectedRoleTasks.length > 0 && (
+                <div className="mini-tasks">
+                  {selectedRoleTasks.map((t) => (
+                    <div key={t.taskId} className="mini-task-block">
+                      <div className="mini-task-row">
+                        <span className="mini-task-status">{t.status.toUpperCase()}</span>
+                        <span className="mini-task-text">{t.prompt}</span>
+                        {t.status === "running" && (
+                          <button type="button" className="btn-cancel" onClick={() => handleCancelTask(t.taskId)}>
+                            Stop
+                          </button>
+                        )}
+                      </div>
+                      {t.outputLog && (
+                        <pre className="live-output-box">{t.outputLog.slice(-420)}</pre>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="dispatch-form">
+              <textarea
+                rows={7}
+                value={skillDraft}
+                onChange={(e) => setSkillDraft(e.target.value)}
+                style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12 }}
+              />
+              <div className="form-footer">
+                <select
+                  aria-label="Default Effort"
+                  value={effort}
+                  onChange={(e) => setEffort(e.target.value as EffortLevel)}
+                >
+                  <option value="low">Default: Low (Hemat)</option>
+                  <option value="medium">Default: Medium</option>
+                  <option value="high">Default: High</option>
+                </select>
+                <button type="button" className="btn-primary" disabled={skillSaving} onClick={handleSaveSkill}>
+                  {skillSaving ? "Menyimpan..." : "Simpan SOP"}
+                </button>
+              </div>
+              {feedback && (
+                <p className={`feedback ${feedback.kind === "err" ? "feedback-err" : "feedback-ok"}`}>
+                  {feedback.text}
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -639,7 +765,15 @@ export const App: React.FC = () => {
                     )}
                   </div>
                   <p className="srv-prompt">{t.prompt}</p>
-                  {t.summary && <p className="feedback feedback-ok">{t.summary}</p>}
+                  {t.filesTouched && t.filesTouched.length > 0 && (
+                    <div className="files-strip">
+                      {t.filesTouched.map((f) => (
+                        <code key={f} className="file-pill">{f}</code>
+                      ))}
+                    </div>
+                  )}
+                  {t.outputLog && <pre className="live-output-box">{t.outputLog.slice(-360)}</pre>}
+                  {t.summary && !t.outputLog && <p className="feedback feedback-ok">{t.summary}</p>}
                   {t.errorMessage && <p className="feedback feedback-err">{t.errorMessage}</p>}
                   <div className="srv-meta">
                     <span>Durasi: {formatDuration(t.startedAt, t.finishedAt)}</span>
@@ -652,6 +786,20 @@ export const App: React.FC = () => {
             )}
           </div>
         </div>
+      )}
+
+      {showHire && (
+        <HireRoleModal
+          onClose={() => setShowHire(false)}
+          onHired={(role) => setSelectedRoleId(role.roleId)}
+        />
+      )}
+
+      {showMission && (
+        <MissionModal
+          onClose={() => setShowMission(false)}
+          onDispatched={() => setShowServerRack(true)}
+        />
       )}
 
       {/* HUD Bottom-Center: Floating Game Party Dock */}
@@ -669,6 +817,10 @@ export const App: React.FC = () => {
               onClick={() => {
                 setSelectedRoleId((prev) => (prev === r.roleId ? null : r.roleId));
                 setShowFeed(false);
+                setShowServerRack(false);
+                setShowAudio(false);
+                setShowHire(false);
+                setShowMission(false);
               }}
               title={`${r.name} (${meta.label})`}
             >
@@ -683,6 +835,23 @@ export const App: React.FC = () => {
             </button>
           );
         })}
+
+        <button
+          type="button"
+          className="dock-slot dock-hire"
+          onClick={() => {
+            setShowHire(true);
+            setSelectedRoleId(null);
+            setShowFeed(false);
+            setShowServerRack(false);
+            setShowAudio(false);
+            setShowMission(false);
+          }}
+          title="Hire / Tambah Agent Role Baru"
+        >
+          <span className="dock-avatar" style={{ background: "#0F766E" }}>+</span>
+          <span className="dock-name">Hire</span>
+        </button>
       </nav>
     </div>
   );

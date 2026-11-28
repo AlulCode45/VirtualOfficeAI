@@ -2,7 +2,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { WebSocketServer, WebSocket } from "ws";
-import type { AgyHookPayload } from "@vo/shared";
+import type { AgyHookPayload, MissionStep, RoleProfile } from "@vo/shared";
 import { OfficeStore } from "./store.js";
 import { TaskOrchestrator, type DispatchTaskInput } from "./orchestrator.js";
 
@@ -231,6 +231,107 @@ export function createBridgeServer(options: BridgeServerOptions) {
         return sendJson(res, 200, { roles: store.getRoles() });
       }
 
+      const roleSkillMatch = pathname.match(/^\/api\/v1\/roles\/([^/]+)\/skill$/);
+      if (req.method === "GET" && roleSkillMatch) {
+        const roleId = decodeURIComponent(roleSkillMatch[1]);
+        const role = store.getRole(roleId);
+        if (!role) return sendJson(res, 404, { error: `ROLE_NOT_FOUND:${roleId}` });
+        const skillMarkdown = store.getRoleSkillMarkdown(roleId);
+        return sendJson(res, 200, { role, skillMarkdown });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/roles") {
+        const body = (await readJsonBody(req)) as {
+          roleId: string;
+          name: string;
+          title: string;
+          shirtColor?: string;
+          defaultEffort?: RoleProfile["defaultEffort"];
+          executionMode?: RoleProfile["executionMode"];
+          skillMarkdown?: string;
+        };
+        const created = store.createRoleProfile(body);
+        broadcast({ type: "roles_updated", data: store.getRoles() });
+        broadcast({ type: "snapshot", data: store.getSnapshot() });
+        return sendJson(res, 201, { role: created });
+      }
+
+      const roleUpdateMatch = pathname.match(/^\/api\/v1\/roles\/([^/]+)$/);
+      if (req.method === "PUT" && roleUpdateMatch) {
+        const roleId = decodeURIComponent(roleUpdateMatch[1]);
+        const body = (await readJsonBody(req)) as Partial<RoleProfile> & { skillMarkdown?: string };
+        const updated = store.saveRoleProfile(roleId, body);
+        broadcast({ type: "roles_updated", data: store.getRoles() });
+        return sendJson(res, 200, { role: updated });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/missions/plan") {
+        // 0-token instant mission draft template ready for human review/edit before executing
+        const body = (await readJsonBody(req)) as { goal?: string };
+        const goal = (body.goal ?? "").trim();
+        if (!goal) return sendJson(res, 422, { error: "Goal misi tidak boleh kosong" });
+        const steps: MissionStep[] = [
+          {
+            roleId: "pm",
+            title: "Pecah Requirement & Kriteria Selesai",
+            prompt: `Analisis tujuan berikut dan susun checklist implementasi singkat (maks 5 poin) untuk tim Frontend, Backend, dan QA:\n${goal}`,
+            effort: "low"
+          },
+          {
+            roleId: "backend",
+            title: "Implementasi API & Logic Backend",
+            prompt: `Implementasikan kebutuhan backend/API untuk tujuan berikut secara rapi dan aman:\n${goal}`,
+            effort: "medium"
+          },
+          {
+            roleId: "frontend",
+            title: "Implementasi UI & Integrasi Frontend",
+            prompt: `Implementasikan kebutuhan antarmuka UI untuk tujuan berikut secara responsif dan mudah dipakai:\n${goal}`,
+            effort: "medium"
+          },
+          {
+            roleId: "qa",
+            title: "Verifikasi Test & Edge Cases",
+            prompt: `Jalankan build, typecheck, dan automated tests terkait tujuan berikut lalu laporkan status PASS/FAIL:\n${goal}`,
+            effort: "low"
+          }
+        ];
+        return sendJson(res, 200, { goal, steps, tokenCost: 0 });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/missions/execute") {
+        const body = (await readJsonBody(req)) as { steps?: MissionStep[] };
+        const steps = Array.isArray(body.steps) ? body.steps : [];
+        if (steps.length === 0) {
+          return sendJson(res, 422, { error: "Minimal 1 langkah misi harus dipilih" });
+        }
+        const dispatched = [];
+        for (let i = 0; i < steps.length; i++) {
+          const st = steps[i];
+          if (!store.getRole(st.roleId) || !st.prompt?.trim()) continue;
+          // Emit physical handoff visual from PM -> target role (0 token)
+          if (st.roleId !== "pm" && store.getRole("pm")) {
+            const handoff = store.ingestAgyHook(
+              {
+                hookEventName: "PreToolUse",
+                lastUserInput: "[role:pm]",
+                toolCall: { name: "send_message", args: { Role: st.roleId, Message: st.title } }
+              },
+              "orchestrator",
+              { roleId: "pm" }
+            );
+            broadcast({ type: "event", data: handoff.event, agent: handoff.agent });
+          }
+          const { task } = orchestrator.dispatchTask({
+            roleId: st.roleId,
+            prompt: st.prompt,
+            effort: st.effort
+          });
+          dispatched.push(task);
+        }
+        return sendJson(res, 201, { dispatched });
+      }
+
       if (req.method === "GET" && pathname === "/api/v1/tasks") {
         return sendJson(res, 200, { tasks: store.getTasks().slice().reverse() });
       }
@@ -311,7 +412,10 @@ export function createBridgeServer(options: BridgeServerOptions) {
       const msg = err instanceof Error ? err.message : "INTERNAL_ERROR";
       if (msg === "PAYLOAD_TOO_LARGE") return sendJson(res, 413, { error: msg });
       if (msg === "INVALID_JSON") return sendJson(res, 400, { error: msg });
-      if (msg === "EMPTY_PROMPT") return sendJson(res, 422, { error: "Prompt tidak boleh kosong" });
+      if (msg === "EMPTY_PROMPT" || msg === "INVALID_ROLE_ID" || msg === "INVALID_ROLE_NAME" || msg === "INVALID_SKILL_PATH") {
+        return sendJson(res, 422, { error: msg });
+      }
+      if (msg.startsWith("ROLE_EXISTS:")) return sendJson(res, 409, { error: msg });
       if (msg.startsWith("ROLE_NOT_FOUND:")) return sendJson(res, 404, { error: msg });
       return sendJson(res, 500, { error: msg });
     }

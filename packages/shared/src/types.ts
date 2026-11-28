@@ -50,6 +50,7 @@ export interface AgentRuntimeState {
   currentTool: string | null;
   speechText: string | null;
   targetRoleId: string | null;
+  recentFiles?: string[];
   posX: number;
   posY: number;
   updatedAt: string;
@@ -93,8 +94,17 @@ export interface TaskRun {
   startedAt: string;
   finishedAt: string | null;
   summary: string | null;
+  outputLog?: string | null;
+  filesTouched?: string[];
   errorMessage: string | null;
   totalTokens?: number | null;
+}
+
+export interface MissionStep {
+  roleId: string;
+  title: string;
+  prompt: string;
+  effort?: EffortLevel;
 }
 
 export interface AgyHookPayload {
@@ -128,4 +138,5 @@ export interface OfficeSnapshot {
 export type WsMessage =
   | { type: "snapshot"; data: OfficeSnapshot }
   | { type: "event"; data: OfficeEvent; agent: AgentRuntimeState }
-  | { type: "task_updated"; data: TaskRun };
+  | { type: "task_updated"; data: TaskRun }
+  | { type: "roles_updated"; data: RoleProfile[] };

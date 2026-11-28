@@ -127,11 +127,12 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
 
     for (const agent of agents) {
       const station = ROLE_STATIONS[agent.roleId];
-      if (!station) continue;
+      const fallbackTile = pixelToTile(agent.posX || 520, agent.posY || 315);
+      const seatTile = station?.seatTile ?? fallbackTile;
 
       let m = motions.get(agent.roleId);
       if (!m) {
-        const home = tileToPixel(station.seatTile);
+        const home = tileToPixel(seatTile);
         m = {
           x: home.x,
           y: home.y,
@@ -188,8 +189,8 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
         } else if (agent.state !== "idle") {
           // Return immediately to own desk to work!
           const curTile = pixelToTile(m.x, m.y);
-          if (curTile.col !== station.seatTile.col || curTile.row !== station.seatTile.row) {
-            m.path = findPath(curTile, station.seatTile);
+          if (curTile.col !== seatTile.col || curTile.row !== seatTile.row) {
+            m.path = findPath(curTile, seatTile);
           }
           m.hasCoffee = false;
           m.returningFromHandoffAt = null;
@@ -357,7 +358,8 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
       for (const agent of agents) {
         const station = ROLE_STATIONS[agent.roleId];
         const m = motionsRef.current.get(agent.roleId);
-        if (!station || !m) continue;
+        if (!m) continue;
+        const homeTile = station?.seatTile ?? pixelToTile(agent.posX || 520, agent.posY || 315);
 
         if (m.idleChatText && now >= m.idleChatUntil) {
           m.idleChatText = null;
@@ -365,7 +367,7 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
 
         // Return to desk after handoff chat finishes
         if (m.returningFromHandoffAt && now >= m.returningFromHandoffAt && m.path.length === 0) {
-          m.path = findPath(pixelToTile(m.x, m.y), station.seatTile);
+          m.path = findPath(pixelToTile(m.x, m.y), homeTile);
           m.arrivalFacing = "down";
           m.returningFromHandoffAt = null;
         }
@@ -379,14 +381,14 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
           now >= m.socialBusyUntil
         ) {
           const curTile = pixelToTile(m.x, m.y);
-          const atHome = curTile.col === station.seatTile.col && curTile.row === station.seatTile.row;
+          const atHome = curTile.col === homeTile.col && curTile.row === homeTile.row;
           if (atHome) {
             const spot = IDLE_SPOTS[Math.floor(Math.random() * IDLE_SPOTS.length)];
             m.path = findPath(curTile, spot);
             m.arrivalFacing = "down";
             m.hasCoffee = spot.col >= 26;
           } else {
-            m.path = findPath(curTile, station.seatTile);
+            m.path = findPath(curTile, homeTile);
             m.arrivalFacing = "down";
             m.hasCoffee = false;
           }
@@ -422,7 +424,7 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
         }
 
         // Typing sparks particles when actively coding
-        if (agent.state === "typing" && m.path.length === 0 && !reducedMotion && Math.random() < 0.14) {
+        if (station && agent.state === "typing" && m.path.length === 0 && !reducedMotion && Math.random() < 0.14) {
           particlesRef.current.push({
             x: station.monitorPos.x + (Math.random() - 0.5) * 20,
             y: station.monitorPos.y - 10,
