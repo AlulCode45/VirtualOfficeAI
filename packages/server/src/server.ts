@@ -124,7 +124,7 @@ export function createBridgeServer(options: BridgeServerOptions) {
             }
           },
           {
-            delay: 700,
+            delay: 900,
             payload: {
               hookEventName: "PreToolUse",
               conversationId: "sim-owner",
@@ -133,7 +133,7 @@ export function createBridgeServer(options: BridgeServerOptions) {
             }
           },
           {
-            delay: 1400,
+            delay: 2600,
             payload: {
               hookEventName: "PreToolUse",
               conversationId: "sim-pm",
@@ -142,16 +142,34 @@ export function createBridgeServer(options: BridgeServerOptions) {
             }
           },
           {
-            delay: 2100,
+            delay: 4200,
+            payload: {
+              hookEventName: "PreToolUse",
+              conversationId: "sim-pm",
+              lastUserInput: "[role:pm]",
+              toolCall: { name: "invoke_subagent", args: { Role: "Backend", TypeName: "backend" } }
+            }
+          },
+          {
+            delay: 4800,
             payload: {
               hookEventName: "PreToolUse",
               conversationId: "sim-fe",
               lastUserInput: "[role:frontend]",
-              toolCall: { name: "edit_file", args: { Path: "packages/web/src/OfficeCanvas.tsx" } }
+              toolCall: { name: "read_file", args: { Path: "packages/web/src/canvas/OfficeCanvas.tsx" } }
             }
           },
           {
-            delay: 2600,
+            delay: 5800,
+            payload: {
+              hookEventName: "PreToolUse",
+              conversationId: "sim-fe",
+              lastUserInput: "[role:frontend]",
+              toolCall: { name: "edit_file", args: { Path: "packages/web/src/canvas/OfficeCanvas.tsx" } }
+            }
+          },
+          {
+            delay: 5400,
             payload: {
               hookEventName: "PreToolUse",
               conversationId: "sim-be",
@@ -160,7 +178,16 @@ export function createBridgeServer(options: BridgeServerOptions) {
             }
           },
           {
-            delay: 3500,
+            delay: 7600,
+            payload: {
+              hookEventName: "PreToolUse",
+              conversationId: "sim-be",
+              lastUserInput: "[role:backend]",
+              toolCall: { name: "send_message", args: { Role: "QA", Message: "API siap dites" } }
+            }
+          },
+          {
+            delay: 8800,
             payload: {
               hookEventName: "PreToolUse",
               conversationId: "sim-qa",
@@ -169,23 +196,23 @@ export function createBridgeServer(options: BridgeServerOptions) {
             }
           },
           {
-            delay: 4600,
+            delay: 10800,
             payload: { hookEventName: "Stop", conversationId: "sim-owner", lastUserInput: "[role:owner]", fullyIdle: true }
           },
           {
-            delay: 4900,
+            delay: 11100,
             payload: { hookEventName: "Stop", conversationId: "sim-pm", lastUserInput: "[role:pm]", fullyIdle: true }
           },
           {
-            delay: 5200,
+            delay: 11400,
             payload: { hookEventName: "Stop", conversationId: "sim-fe", lastUserInput: "[role:frontend]", fullyIdle: true }
           },
           {
-            delay: 5500,
+            delay: 11700,
             payload: { hookEventName: "Stop", conversationId: "sim-be", lastUserInput: "[role:backend]", fullyIdle: true }
           },
           {
-            delay: 5900,
+            delay: 12100,
             payload: { hookEventName: "Stop", conversationId: "sim-qa", lastUserInput: "[role:qa]", fullyIdle: true }
           }
         ];

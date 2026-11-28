@@ -8,12 +8,11 @@ import type {
   TaskRun,
   WsMessage
 } from "@vo/shared";
-import type { OfficeMap } from "./types";
 import { OfficeCanvas } from "./canvas/OfficeCanvas";
-import { getStateMeta } from "./canvas/characterRenderer";
+import { getStateMeta } from "./canvas/pixelSprites";
+import type { LightingMode } from "./canvas/pixelOfficeBg";
 
 export const App: React.FC = () => {
-  const [map, setMap] = useState<OfficeMap | null>(null);
   const [roles, setRoles] = useState<RoleProfile[]>([]);
   const [agents, setAgents] = useState<AgentRuntimeState[]>([]);
   const [events, setEvents] = useState<OfficeEvent[]>([]);
@@ -21,6 +20,7 @@ export const App: React.FC = () => {
   const [selectedRoleId, setSelectedRoleId] = useState<string>("backend");
   const [wsStatus, setWsStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [lightingMode, setLightingMode] = useState<LightingMode>("day");
 
   // Task dispatch form state
   const [prompt, setPrompt] = useState("");
@@ -28,13 +28,6 @@ export const App: React.FC = () => {
   const [dispatching, setDispatching] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const reconnectTimer = useRef<number | null>(null);
-
-  useEffect(() => {
-    fetch("/api/v1/office/map")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => data && setMap(data))
-      .catch(() => {});
-  }, []);
 
   useEffect(() => {
     let ws: WebSocket | null = null;
@@ -179,6 +172,13 @@ export const App: React.FC = () => {
           <span className={`status-pill status-${wsStatus}`}>
             {wsStatus === "connected" ? "Live Connected" : wsStatus === "connecting" ? "Connecting..." : "Reconnecting..."}
           </span>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setLightingMode((m) => (m === "day" ? "night" : "day"))}
+          >
+            {lightingMode === "day" ? "Mode: Siang" : "Mode: Malam"}
+          </button>
           <button type="button" className="btn-secondary" onClick={handleSimulate}>
             Simulate Office (0 Token)
           </button>
@@ -220,11 +220,11 @@ export const App: React.FC = () => {
           </div>
 
           <OfficeCanvas
-            map={map}
             roles={roles}
             agents={agents}
             selectedRoleId={selectedRole?.roleId ?? null}
             reducedMotion={reducedMotion}
+            lightingMode={lightingMode}
             onSelectRole={setSelectedRoleId}
           />
         </section>

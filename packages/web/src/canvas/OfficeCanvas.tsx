@@ -1,76 +1,197 @@
 import React, { useEffect, useRef, useState } from "react";
-import type { AgentRuntimeState, RoleProfile } from "@vo/shared";
-import type { OfficeMap, OfficePropPlacement } from "../types";
-import { drawAgentCharacter, drawSpeechBubble } from "./characterRenderer";
+import type { AgentRuntimeState, AgentState, RoleProfile } from "@vo/shared";
+import {
+  findPath,
+  GRID_COLS,
+  GRID_ROWS,
+  IDLE_SPOTS,
+  pixelToTile,
+  ROLE_STATIONS,
+  TILE_SIZE,
+  tileToPixel,
+  type GridPoint
+} from "./pathfinding";
+import {
+  buildOfficeBackgroundCanvas,
+  drawDeskForegroundAndMonitor,
+  type LightingMode
+} from "./pixelOfficeBg";
+import {
+  drawFlyingTicket,
+  drawPixelCharacter,
+  drawPixelSpeechBubble,
+  type FacingDir
+} from "./pixelSprites";
 
 interface OfficeCanvasProps {
-  map: OfficeMap | null;
   roles: RoleProfile[];
   agents: AgentRuntimeState[];
   selectedRoleId: string | null;
   reducedMotion: boolean;
+  lightingMode: LightingMode;
   onSelectRole: (roleId: string) => void;
 }
 
-interface LoadedImageEntry {
-  img: HTMLImageElement;
-  status: "loading" | "loaded" | "error";
+interface AgentMotion {
+  x: number;
+  y: number;
+  facing: FacingDir;
+  path: GridPoint[];
+  walkPhase: number;
+  hasCoffee: boolean;
+  lastState: AgentState;
+  lastTargetRole: string | null;
+  nextIdleRoamAt: number;
+  returningFromHandoffAt: number | null;
 }
 
-function drawFallbackProp(ctx: CanvasRenderingContext2D, prop: OfficePropPlacement) {
-  ctx.save();
-  ctx.translate(prop.x, prop.y);
-  ctx.fillStyle = "#CBD5E1";
-  ctx.strokeStyle = "#475569";
-  ctx.lineWidth = 1.5;
-  ctx.fillRect(-24, -22, 48, 22);
-  ctx.strokeRect(-24, -22, 48, 22);
-  ctx.restore();
+interface FlyingTicket {
+  id: string;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  label: string;
+  startedAt: number;
+  durationMs: number;
 }
+
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  color: string;
+  size: number;
+  life: number;
+  maxLife: number;
+}
+
+const CANVAS_W = GRID_COLS * TILE_SIZE; // 1120
+const CANVAS_H = GRID_ROWS * TILE_SIZE; // 672
+const WALK_SPEED_PX_SEC = 135;
 
 export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
-  map,
   roles,
   agents,
   selectedRoleId,
   reducedMotion,
+  lightingMode,
   onSelectRole
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const imageCacheRef = useRef<Map<string, LoadedImageEntry>>(new Map());
+  const bgCacheRef = useRef<Record<LightingMode, HTMLCanvasElement | null>>({
+    day: null,
+    night: null
+  });
+  const motionsRef = useRef<Map<string, AgentMotion>>(new Map());
+  const ticketsRef = useRef<FlyingTicket[]>([]);
+  const particlesRef = useRef<Particle[]>([]);
   const [hoveredRoleId, setHoveredRoleId] = useState<string | null>(null);
 
-  // Preload ModernOffice2DProps_v1.0 PNGs from local Bridge (/assets/office-props/...)
+  // Sync incoming realtime agent state transitions -> pathfinding, flying tickets, confetti
   useEffect(() => {
-    if (!map) return;
-    const cache = imageCacheRef.current;
-    for (const prop of map.props) {
-      if (cache.has(prop.file)) continue;
-      const img = new Image();
-      const entry: LoadedImageEntry = { img, status: "loading" };
-      cache.set(prop.file, entry);
-      img.onload = () => {
-        entry.status = "loaded";
-      };
-      img.onerror = () => {
-        entry.status = "error";
-      };
-      img.src = `/assets/office-props/${prop.file}`;
+    const now = performance.now();
+    const motions = motionsRef.current;
+
+    for (const agent of agents) {
+      const station = ROLE_STATIONS[agent.roleId];
+      if (!station) continue;
+
+      let m = motions.get(agent.roleId);
+      if (!m) {
+        const home = tileToPixel(station.seatTile);
+        m = {
+          x: home.x,
+          y: home.y,
+          facing: "down",
+          path: [],
+          walkPhase: 0,
+          hasCoffee: false,
+          lastState: agent.state,
+          lastTargetRole: agent.targetRoleId,
+          nextIdleRoamAt: now + 5000 + Math.random() * 7000,
+          returningFromHandoffAt: null
+        };
+        motions.set(agent.roleId, m);
+      }
+
+      const stateChanged = m.lastState !== agent.state || m.lastTargetRole !== agent.targetRoleId;
+      if (stateChanged) {
+        if (agent.state === "talking" && agent.targetRoleId && ROLE_STATIONS[agent.targetRoleId]) {
+          // Physical walk toward peer's desk + flying task ticket!
+          const targetStation = ROLE_STATIONS[agent.targetRoleId];
+          const curTile = pixelToTile(m.x, m.y);
+          m.path = findPath(curTile, targetStation.interactTile);
+          m.hasCoffee = false;
+          m.returningFromHandoffAt = now + 3800;
+
+          const targetPx = tileToPixel(targetStation.seatTile);
+          ticketsRef.current.push({
+            id: `${agent.roleId}-${agent.targetRoleId}-${now}`,
+            fromX: m.x,
+            fromY: m.y - 36,
+            toX: targetPx.x,
+            toY: targetPx.y - 36,
+            label: "TASK",
+            startedAt: now,
+            durationMs: 1100
+          });
+        } else if (agent.state !== "idle") {
+          // Return immediately to own desk to work!
+          const curTile = pixelToTile(m.x, m.y);
+          if (curTile.col !== station.seatTile.col || curTile.row !== station.seatTile.row) {
+            m.path = findPath(curTile, station.seatTile);
+          }
+          m.hasCoffee = false;
+          m.returningFromHandoffAt = null;
+        }
+
+        // Celebration confetti burst when task completes!
+        if (agent.state === "done" && m.lastState !== "done" && !reducedMotion) {
+          const colors = ["#22C55E", "#F59E0B", "#38BDF8", "#A855F7", "#F43F5E"];
+          for (let i = 0; i < 18; i++) {
+            const angle = (Math.PI * 2 * i) / 18 + Math.random() * 0.3;
+            const speed = 40 + Math.random() * 65;
+            particlesRef.current.push({
+              x: m.x,
+              y: m.y - 45,
+              vx: Math.cos(angle) * speed,
+              vy: Math.sin(angle) * speed - 45,
+              color: colors[i % colors.length],
+              size: 4,
+              life: 0,
+              maxLife: 0.9 + Math.random() * 0.5
+            });
+          }
+        }
+
+        m.lastState = agent.state;
+        m.lastTargetRole = agent.targetRoleId;
+      }
     }
-  }, [map]);
+  }, [agents, reducedMotion]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !map) return;
+    if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    if (!bgCacheRef.current[lightingMode]) {
+      bgCacheRef.current[lightingMode] = buildOfficeBackgroundCanvas(lightingMode);
+    }
+
     let rafId = 0;
+    let lastTs = performance.now();
 
     const render = (now: number) => {
+      const dt = Math.min((now - lastTs) / 1000, 0.05);
+      lastTs = now;
+
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const targetW = map.width * dpr;
-      const targetH = map.height * dpr;
+      const targetW = CANVAS_W * dpr;
+      const targetH = CANVAS_H * dpr;
       if (canvas.width !== targetW || canvas.height !== targetH) {
         canvas.width = targetW;
         canvas.height = targetH;
@@ -78,96 +199,123 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
 
       ctx.save();
       ctx.scale(dpr, dpr);
+      ctx.imageSmoothingEnabled = false;
 
-      // Layer 0: Base floor & back wall (2.5D top-down three-quarter)
-      ctx.fillStyle = "#F5F0E6";
-      ctx.fillRect(0, 0, map.width, map.height);
-
-      // Subtle architectural floor grid
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.16)";
-      ctx.lineWidth = 1;
-      for (let gx = 0; gx <= map.width; gx += 40) {
-        ctx.beginPath();
-        ctx.moveTo(gx, 72);
-        ctx.lineTo(gx, map.height);
-        ctx.stroke();
-      }
-      for (let gy = 72; gy <= map.height; gy += 40) {
-        ctx.beginPath();
-        ctx.moveTo(0, gy);
-        ctx.lineTo(map.width, gy);
-        ctx.stroke();
-      }
-
-      // Top Wall strip
-      ctx.fillStyle = "#DDE4E6";
-      ctx.fillRect(0, 0, map.width, 72);
-      ctx.fillStyle = "#334155";
-      ctx.fillRect(0, 68, map.width, 5);
-
-      // Windows on top wall
-      for (const wx of [120, 460, 790]) {
-        ctx.fillStyle = "#E0F2FE";
-        ctx.fillRect(wx, 14, 150, 42);
-        ctx.strokeStyle = "#475569";
-        ctx.lineWidth = 2.5;
-        ctx.strokeRect(wx, 14, 150, 42);
-        ctx.beginPath();
-        ctx.moveTo(wx + 75, 14);
-        ctx.lineTo(wx + 75, 56);
-        ctx.stroke();
-      }
-
-      // Department zones / rugs
-      for (const zone of map.zones) {
-        ctx.fillStyle = zone.floorColor;
-        ctx.strokeStyle = "rgba(51, 65, 85, 0.22)";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.roundRect(zone.x, zone.y, zone.w, zone.h, 14);
-        ctx.fill();
-        ctx.stroke();
-
-        // Zone label tag
-        ctx.font = "700 11px ui-sans-serif, system-ui, sans-serif";
-        ctx.fillStyle = zone.accentColor;
-        ctx.textAlign = "left";
-        ctx.textBaseline = "top";
-        ctx.fillText(zone.label.toUpperCase(), zone.x + 14, zone.y + 12);
-      }
-
-      // Layer 1: Depth-sorted entities (Props + Characters using bottom-center Y)
-      type DrawItem = { sortY: number; draw: () => void };
-      const drawList: DrawItem[] = [];
-
-      for (const prop of map.props) {
-        const sortY = prop.layer === "back" ? prop.y - 30 : prop.y + (prop.zBoost ?? 0);
-        drawList.push({
-          sortY,
-          draw: () => {
-            const entry = imageCacheRef.current.get(prop.file);
-            if (entry && entry.status === "loaded") {
-              const w = entry.img.naturalWidth * prop.scale;
-              const h = entry.img.naturalHeight * prop.scale;
-              // Bottom-center anchor alignment matching ModernOffice2DProps_v1.0
-              ctx.drawImage(entry.img, prop.x - w / 2, prop.y - h, w, h);
-            } else {
-              drawFallbackProp(ctx, prop);
-            }
-          }
-        });
+      // Layer 0: Cached Pixel Art Office Background (Day or Night)
+      const bg = bgCacheRef.current[lightingMode];
+      if (bg) {
+        ctx.drawImage(bg, 0, 0);
       }
 
       const roleById = new Map(roles.map((r) => [r.roleId, r]));
       const agentByRoleId = new Map(agents.map((a) => [a.roleId, a]));
 
+      // Update motion, idle coffee breaks, & typing sparks
+      for (const agent of agents) {
+        const station = ROLE_STATIONS[agent.roleId];
+        const m = motionsRef.current.get(agent.roleId);
+        if (!station || !m) continue;
+
+        // Return to desk after handoff chat finishes
+        if (m.returningFromHandoffAt && now >= m.returningFromHandoffAt && m.path.length === 0) {
+          m.path = findPath(pixelToTile(m.x, m.y), station.seatTile);
+          m.returningFromHandoffAt = null;
+        }
+
+        // Idle life: stroll to Pantry / Coffee Corner or Meeting Lounge occasionally
+        if (agent.state === "idle" && m.path.length === 0 && !reducedMotion && now >= m.nextIdleRoamAt) {
+          const curTile = pixelToTile(m.x, m.y);
+          const atHome = curTile.col === station.seatTile.col && curTile.row === station.seatTile.row;
+          if (atHome) {
+            const spot = IDLE_SPOTS[Math.floor(Math.random() * IDLE_SPOTS.length)];
+            m.path = findPath(curTile, spot);
+            m.hasCoffee = spot.col >= 26;
+          } else {
+            m.path = findPath(curTile, station.seatTile);
+            m.hasCoffee = false;
+          }
+          m.nextIdleRoamAt = now + 9000 + Math.random() * 9000;
+        }
+
+        // Step along A* path
+        if (m.path.length > 0) {
+          const nextPx = tileToPixel(m.path[0]);
+          const dx = nextPx.x - m.x;
+          const dy = nextPx.y - m.y;
+          const dist = Math.hypot(dx, dy);
+          const step = (reducedMotion ? 9999 : WALK_SPEED_PX_SEC) * dt;
+
+          if (Math.abs(dx) > Math.abs(dy)) {
+            m.facing = dx > 0 ? "right" : "left";
+          } else if (Math.abs(dy) > 0.5) {
+            m.facing = dy > 0 ? "down" : "up";
+          }
+
+          if (dist <= step) {
+            m.x = nextPx.x;
+            m.y = nextPx.y;
+            m.path.shift();
+            if (m.path.length === 0) {
+              m.facing = "down";
+            }
+          } else {
+            m.x += (dx / dist) * step;
+            m.y += (dy / dist) * step;
+            m.walkPhase += dt * 1.4;
+          }
+        }
+
+        // Typing sparks particles when actively coding
+        if (agent.state === "typing" && m.path.length === 0 && !reducedMotion && Math.random() < 0.14) {
+          particlesRef.current.push({
+            x: station.monitorPos.x + (Math.random() - 0.5) * 20,
+            y: station.monitorPos.y - 10,
+            vx: (Math.random() - 0.5) * 24,
+            vy: -25 - Math.random() * 25,
+            color: Math.random() < 0.5 ? "#4ADE80" : "#38BDF8",
+            size: 3,
+            life: 0,
+            maxLife: 0.55
+          });
+        }
+      }
+
+      // Layer 1: Y-Sorted Characters & Foreground Desks + Monitors
+      type Drawable = { sortY: number; draw: () => void };
+      const drawables: Drawable[] = [];
+
+      for (const st of Object.values(ROLE_STATIONS)) {
+        const ag = agentByRoleId.get(st.roleId);
+        const deskBottomY = (st.deskTile.row + st.deskTile.h) * TILE_SIZE;
+        drawables.push({
+          sortY: deskBottomY,
+          draw: () =>
+            drawDeskForegroundAndMonitor(
+              ctx,
+              st.roleId,
+              ag?.state ?? "idle",
+              now,
+              lightingMode === "night"
+            )
+        });
+      }
+
       for (const agent of agents) {
         const role = roleById.get(agent.roleId);
-        if (!role) continue;
-        drawList.push({
-          sortY: agent.posY,
+        const m = motionsRef.current.get(agent.roleId);
+        if (!role || !m) continue;
+        drawables.push({
+          sortY: m.y + 8,
           draw: () =>
-            drawAgentCharacter(ctx, role, agent, now, {
+            drawPixelCharacter(ctx, role, {
+              x: m.x,
+              y: m.y,
+              facing: m.facing,
+              state: m.path.length > 0 && agent.state === "idle" ? "walking" : agent.state,
+              isWalking: m.path.length > 0,
+              hasCoffee: m.hasCoffee && agent.state === "idle",
+              walkPhase: m.walkPhase,
+              timeMs: now,
               selected: selectedRoleId === role.roleId,
               hovered: hoveredRoleId === role.roleId,
               reducedMotion
@@ -175,37 +323,46 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
         });
       }
 
-      drawList.sort((a, b) => a.sortY - b.sortY);
-      for (const item of drawList) {
-        item.draw();
-      }
+      drawables.sort((a, b) => a.sortY - b.sortY);
+      for (const d of drawables) d.draw();
 
-      // Layer 2: Handoff lines & speech bubbles (always readable on top)
-      for (const agent of agents) {
-        if (agent.state === "talking" && agent.targetRoleId) {
-          const target = agentByRoleId.get(agent.targetRoleId);
-          if (target) {
-            ctx.save();
-            ctx.beginPath();
-            ctx.setLineDash([7, 5]);
-            ctx.lineDashOffset = reducedMotion ? 0 : -(now / 35);
-            ctx.moveTo(agent.posX, agent.posY - 35);
-            ctx.quadraticCurveTo(
-              (agent.posX + target.posX) / 2,
-              Math.min(agent.posY, target.posY) - 85,
-              target.posX,
-              target.posY - 35
-            );
-            ctx.strokeStyle = "#7E22CE";
-            ctx.lineWidth = 2.5;
-            ctx.stroke();
-            ctx.restore();
-          }
+      // Layer 2: Particles (Typing Sparks & Confetti)
+      const aliveParticles: Particle[] = [];
+      for (const pt of particlesRef.current) {
+        pt.life += dt;
+        if (pt.life < pt.maxLife) {
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          pt.vy += 90 * dt;
+          ctx.globalAlpha = Math.max(0, 1 - pt.life / pt.maxLife);
+          ctx.fillStyle = pt.color;
+          ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
+          aliveParticles.push(pt);
         }
       }
+      ctx.globalAlpha = 1;
+      particlesRef.current = aliveParticles;
 
+      // Layer 3: Flying Task Tickets during Handoff
+      const aliveTickets: FlyingTicket[] = [];
+      for (const tk of ticketsRef.current) {
+        const prog = (now - tk.startedAt) / tk.durationMs;
+        if (prog < 1) {
+          const ease = 1 - Math.pow(1 - prog, 3);
+          const arcY = Math.sin(prog * Math.PI) * -54;
+          const tx = tk.fromX + (tk.toX - tk.fromX) * ease;
+          const ty = tk.fromY + (tk.toY - tk.fromY) * ease + arcY;
+          drawFlyingTicket(ctx, tx, ty, tk.label);
+          aliveTickets.push(tk);
+        }
+      }
+      ticketsRef.current = aliveTickets;
+
+      // Layer 4: Speech Bubbles on top
       for (const agent of agents) {
-        drawSpeechBubble(ctx, agent);
+        const m = motionsRef.current.get(agent.roleId);
+        if (!m) continue;
+        drawPixelSpeechBubble(ctx, m.x, m.y, agent.speechText, agent.state);
       }
 
       ctx.restore();
@@ -214,20 +371,20 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
 
     rafId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(rafId);
-  }, [map, roles, agents, selectedRoleId, hoveredRoleId, reducedMotion]);
+  }, [roles, agents, selectedRoleId, hoveredRoleId, reducedMotion, lightingMode]);
 
   const findRoleAtClientPoint = (clientX: number, clientY: number): string | null => {
     const canvas = canvasRef.current;
-    if (!canvas || !map) return null;
+    if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-    const mx = ((clientX - rect.left) / rect.width) * map.width;
-    const my = ((clientY - rect.top) / rect.height) * map.height;
+    const mx = ((clientX - rect.left) / rect.width) * CANVAS_W;
+    const my = ((clientY - rect.top) / rect.height) * CANVAS_H;
 
-    for (const agent of agents) {
-      const dx = mx - agent.posX;
-      const dy = my - (agent.posY - 32);
-      if (dx * dx + dy * dy <= 42 * 42) {
-        return agent.roleId;
+    for (const [roleId, m] of motionsRef.current.entries()) {
+      const dx = mx - m.x;
+      const dy = my - (m.y - 26);
+      if (dx * dx + dy * dy <= 38 * 38) {
+        return roleId;
       }
     }
     return null;
@@ -238,14 +395,14 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
       <canvas
         ref={canvasRef}
         className="office-canvas"
-        style={{ cursor: hoveredRoleId ? "pointer" : "default" }}
+        style={{ cursor: hoveredRoleId ? "pointer" : "default", imageRendering: "pixelated" }}
         onMouseMove={(e) => setHoveredRoleId(findRoleAtClientPoint(e.clientX, e.clientY))}
         onMouseLeave={() => setHoveredRoleId(null)}
         onClick={(e) => {
           const hit = findRoleAtClientPoint(e.clientX, e.clientY);
           if (hit) onSelectRole(hit);
         }}
-        aria-label="Virtual Office AI 2D Interactive Canvas"
+        aria-label="Virtual Office AI Pixel Art 2D Interactive Canvas"
       />
     </div>
   );
