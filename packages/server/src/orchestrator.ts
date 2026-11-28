@@ -298,7 +298,7 @@ export class TaskOrchestrator {
     const appSkillAbs = path.join(DEFAULT_APP_ROOT, role.skillPath);
     const skillAbs = fs.existsSync(wsSkillAbs) ? wsSkillAbs : appSkillAbs;
     const sharedCtx = !task.conversationId
-      ? this.store.getSharedContextBrief({ excludeTaskId: taskId, maxTasks: 3, maxChars: 2200 })
+      ? this.store.getSharedContextBrief({ excludeTaskId: taskId, maxTasks: 2, maxChars: 1200 })
       : { text: "", count: 0 };
     if (sharedCtx.count > 0) {
       this.store.appendTaskLog(
@@ -851,6 +851,7 @@ export class TaskOrchestrator {
       "stream-json",
       "--mode",
       "plan",
+      "--disable-slash-commands",
       "--effort",
       routerEffort,
       "--print-timeout",
