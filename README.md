@@ -2,70 +2,77 @@
   <img src="assets/virtual-office-logo.svg" alt="Virtual Office AI Logo" width="520" />
 </p>
 
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-10B981.svg" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/Node.js-20%2B-339933.svg?logo=node.js&logoColor=white" alt="Node.js 20+" />
+  <img src="https://img.shields.io/badge/TypeScript-5.8-3178C6.svg?logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/SQLite-Local%20Zero--Dep-0F766E.svg" alt="SQLite Local" />
+  <img src="https://img.shields.io/badge/Observer-0%20Extra%20Tokens-F59E0B.svg" alt="0 Extra Tokens" />
+</p>
+
 # Virtual Office AI
 
 **English** | [Bahasa Indonesia](README.id.md) | [简体中文](README.zh.md)
 
 A **local-first, realtime 2D Pixel Art Virtual Office & Multi-Agent Role Orchestrator** for **Antigravity CLI (`agy`)** — with built-in Multi-CLI adapters for **Claude Code**, **Codex**, and **Gemini CLI**.
 
-Watch your AI team (**Owner**, **Project Manager**, **Frontend**, **Backend**, **QA**, plus any custom roles you hire) work, walk between desks, hand off task tickets, and stream formatted outputs inside a full-bleed interactive pixel office — with **0 extra LLM tokens** in Observer Mode.
+Watch your AI team (**Owner**, **Project Manager**, **Frontend**, **Backend**, **QA**, plus any custom roles you hire) collaborate, walk between desks, hand off task tickets, stream live execution logs, and share context across sessions inside a full-bleed interactive pixel office — with **0 extra LLM tokens** in Observer Mode.
 
-> **Interactive In-App Guide**: Click **`? Guide`** in the top-right HUD of the office, or read [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
+> **Interactive In-App Guide**: Click **`?`** in the top-right HUD of the office, or read [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 
 ---
 
-## Key Features (v0.5)
+## Screenshots
 
-- **CLI-Simple Spotlight Command Bar + Ordered Work Timeline**:
-  - Type 1 prompt in the bottom command bar and press **`Enter`** — just like `agy` CLI.
-  - Choose **`★ Tim Urut (PM → BE → FE → QA)`** to automatically run a sequential multi-role pipeline (each role receives the previous step's summary with zero concurrency race conditions) or pick a single role.
-  - Unified right-side **Work Timeline Panel** displays a visual stepper (`PM → BACKEND → FRONTEND → QA`), chronological cards (`#1 -> #2 -> #3 -> #4`), rich Markdown outputs (`Copy` / `Expand ↗`), files changed, and token usage.
-- **Fullscreen Living Pixel Office (`100vw x 100vh`)**:
-  - Edge-to-edge top-down RPG office with 5 department zones (*Executive Owner*, *PM Hub*, *Pantry & Coffee*, *Engineering Bay*, *QA Lab*).
-  - **3 Interior Themes**: *Warm Oak (Cozy)*, *Cyber (Neon)*, and *Matcha (Pastel)* + **Day / Night Mode** (drifting clouds & sunbeams by day; twinkling stars, window rain, & monitor glow by night).
-  - **Cinematic Camera**: Scroll to zoom, drag to pan, and **`FOLLOW CAM`** to smoothly track any walking agent.
-  - **Zero-Token Office Life**: 4-direction pixel characters with *A\* pathfinding*, physical handoff walks with flying `TASK` tickets, *idle coffee breaks*, role-aware pantry/meeting small-talk, realtime wall clock, live Kanban whiteboard, TV activity pulse, and an interactive office cat (**Mochi**).
-- **Interactive Pixel Server Rack & Dedicated Monitor**:
-  - Click the physical **Server Rack** inside the office (or open `http://127.0.0.1:4174/`) to inspect running tasks, live duration, PID, **Token Usage**, *files touched*, rich Markdown output (`Copy` / `Expand ↗`), and instant **Cancel**.
-- **Session Replay (`FR-011`, 0 Token)**:
-  - Open the **`SESSION REPLAY`** tab in the Server Rack to scrub through `.vo-data/events-*.ndjson` logs or replay past work sessions directly inside the 2D office at `1x / 2x / 4x`.
-- **Token-Efficient Hybrid Orchestration**:
-  - **Observer Mode (0 Token)**: `.agents/hooks.json` -> `scripts/vo-hook.mjs` (`120ms` hard timeout, *fail-open*, zero prompt injection) -> Bridge Server (`127.0.0.1:4173`) -> WebSocket `/ws/office`.
-  - **Orchestrator Mode**: Dispatch role-scoped tasks via `agy -p --output-format stream-json --effort <low|medium|high>` backed by compact SOP skills (`.agents/skills/vo-role-*/SKILL.md`).
-  - **Role Trainer & Hire UI**: Edit any role's `SKILL.md` or hire new roles (`DevOps`, `Designer`, `Security`, etc.) right from the floating HUD.
-  - **Team Mission Pipeline (Human-in-the-Loop)**: Turn 1 goal into a 0-token multi-role draft plan -> review/edit -> **Approve & Dispatch**.
-- **Hybrid Cozy Audio**:
-  - Built-in **Web Audio Lo-Fi Synth** (adaptive Day/Night chords + soft night rain), toggleable **Micro SFX**, and local **Custom MP3 Player** (`assets/audio/`).
+<p align="center">
+  <img src="assets/screenshots/office-day.png" alt="Virtual Office AI — 2D Pixel Office HQ" width="100%" />
+</p>
+
+| Work Timeline, PM Auto-Grouping & Live Logs | Settings Modal (Live `agy` Models & AI Router) |
+|---|---|
+| <img src="assets/screenshots/work-timeline.png" alt="Work Timeline & PM Task Grouping" width="100%" /> | <img src="assets/screenshots/settings-modal.png" alt="Settings Modal" width="100%" /> |
+
+---
+
+## Key Features (v1.0)
+
+- **4-Stage Smart Workflow (`Prompt → AI Assign → Live Logs → Formatted Output`)**:
+  - Type 1 prompt in the bottom Spotlight Command Bar (`⌘K` / `Ctrl+K`) using **`🧠 AI Auto-Assign`** (or click any role chip directly).
+  - **AI Router** (`agy --mode plan --disable-slash-commands --effort low`) analyzes intent & available roles (including custom hired roles), creates a concise **PM Task Group Title**, and routes cleanly — with automatic 0-token rule-based fallback.
+  - **PM Auto-Grouped Task Folders**: Every prompt groups its routing decision, sequential steps, live execution logs (`ROUTE / INFO / TOOL / STDERR / ERROR` + `Copy Log`), and rich Markdown outputs (tables, checklists, code blocks, `Copy` / `Expand ↗`) under one collapsible folder.
+- **Local SQLite Persistence & Shared Team Context Memory**:
+  - Zero-dependency local **SQLite** (`.vo-data/office.db` via Node's `node:sqlite`) persists all task groups, logs, outputs, and `conversationId`s per workspace across restarts.
+  - **Shared Team Context Memory**: Follow-up prompts automatically carry a compact summary (~300 tokens) of recent completed tasks (e.g., QA audit findings → Backend/Frontend fixes) so roles never lose context.
+- **Human-in-the-Loop (`✋ waiting_input` + `--conversation` Resume)**:
+  - Detects when an agent asks a question or requests confirmation, pauses downstream pipeline steps automatically, shows an alert banner & quick-reply chips, and resumes the exact `--conversation` session with your answer.
+  - Includes **`▶ Resume`**, **`↻ Retry`**, and **`💬 Continue Chat`** on task cards.
+- **Full Settings & Role Management (`⚙ Settings`)**:
+  - Dynamically lists live models from `agy models`, configures global & per-role models/effort, AI Router toggle & timeout, **Task Timeout (`0 = unlimited`)**, **Sandbox (`--sandbox`)**, **Auto-Approve (`--dangerously-skip-permissions`)**, and persistent `--add-dir` paths.
+  - **Hire & Remove Custom Roles**: Add custom roles (`+ Hire`) with `SKILL.md` SOPs and safely delete custom roles anytime (`Core` roles remain protected).
+- **Fullscreen Living Pixel Office (`100vw × 100vh`)**:
+  - 3 Interior Themes (*Oak*, *Cyber*, *Matcha*) + **Day / Night Mode** (warm desk lamps on active workstations, window rain & stars, animated `...` thinking dots, pulsing `✋` emote, anti-overlap speech bubbles, A* pathfinding, flying `TASK` tickets, coffee breaks, Mochi the office cat, and Lo-Fi Synth + local MP3 audio).
 - **Local-First Security**:
-  - Strict `127.0.0.1` binding, WebSocket Origin validation (anti-CSWSH), path-traversal guards, and automatic **Secret Redaction** (`API_KEY`, `Bearer`, `sk-*`, `ghp_*`, `.env` -> `[REDACTED]`).
+  - Strict `127.0.0.1` binding, WebSocket Origin validation (anti-CSWSH), path-traversal guards, automatic **Secret Redaction** (`API_KEY`, `Bearer`, `sk-*`, `ghp_*` → `[REDACTED]`), and `.git/info/exclude` auto-setup for external workspaces.
 
 ---
 
 ## Prerequisites
 
-- **Node.js** `v20+` (verified on `v24.16.0`)
+- **Node.js** `v20+` (v22.5+/v24+ recommended for built-in `node:sqlite`)
 - **Antigravity CLI (`agy`)** `v1.5.18+` in `PATH`
 
 ---
 
 ## Setup & Quick Start
 
-### 1. Clone & Verify Prerequisites
 ```bash
 git clone https://github.com/AlulCode45/VirtualOfficeAI.git
 cd VirtualOfficeAI
-
-node -v          # Requires Node.js v20+
-agy --version    # Requires Antigravity CLI (agy) in PATH
-```
-
-### 2. Install & Launch (1 Command)
-```bash
 npm install
 npm run office
 ```
 
-Starts all local services together (press `Ctrl+C` once to stop everything cleanly):
+Starts all 3 local services together (press `Ctrl+C` once to stop cleanly):
 
 | Service | Local URL |
 |---|---|
@@ -73,75 +80,15 @@ Starts all local services together (press `Ctrl+C` once to stop everything clean
 | **Live Task Monitor Server** | `http://127.0.0.1:4174/` |
 | **Bridge & Orchestrator API** | `http://127.0.0.1:4173` |
 
-### 3. Optional Configuration (Environment Variables & Custom Audio)
-
-| Variable | Default | Description |
-|---|---|---|
-| `VO_PORT` | `4173` | Local Bridge & WebSocket server port |
-| `VO_MONITOR_PORT` | `4174` | Dedicated Live Task Monitor server port |
-| `VO_WORKSPACE_ROOT` | Current repo | Target project workspace for agent orchestration |
-| `VO_HOOK_TIMEOUT_MS` | `120` | Hard fail-open timeout for `scripts/vo-hook.mjs` |
-
-- **Run against another project directly**:
-  ```bash
-  node scripts/start-office.mjs --workspace /path/to/your-project
-  ```
-- **Custom local MP3 playlist (optional)**:
-  ```bash
-  mkdir -p assets/audio
-  # Drop your .mp3 / .ogg / .wav files into assets/audio/ (auto-ignored by Git)
-  ```
-
----
-
-## Tutorial: Using Virtual Office AI on Any New Project (1 Command)
-
-You **do not** need to clone `VirtualOfficeAI` into every project. Keep `VirtualOfficeAI` in one folder and point it at any new or existing project directory:
+### Run Against Any Project (1 Command)
 
 ```bash
-cd VirtualOfficeAI
-node scripts/start-office.mjs --workspace /path/to/your-new-project
+node scripts/start-office.mjs --workspace /path/to/your-project
 ```
 
-What happens automatically:
-1. If `/path/to/your-new-project` does not exist yet, it is created automatically.
-2. `.agents/hooks.json` and the 5 `vo-role-*` skills are auto-installed into that project (preserving any existing hooks).
-3. All 3 local services start together — open **`http://127.0.0.1:5173/`**.
-4. In the bottom **Spotlight Command Bar**, keep **`★ Tim Urut (PM → BE → FE → QA)`** selected (or pick a single role), type your goal (e.g., *"Build a simple POS API and UI"*), and press **`Enter`**.
-5. Follow the ordered steps (`#1 PM → #2 Backend → #3 Frontend → #4 QA`) and read full Markdown outputs in the right-side **Work Timeline Panel**.
+Automatically creates/installs `.agents/hooks.json`, copies the 5 project-agnostic `vo-role-*` skills, isolates `.vo-data/office.db` inside that project, and adds `.vo-data/` to its local `.git/info/exclude`.
 
-*(For Claude Code or multi-CLI hook setup in another project, you can also run `npm run vo:install -- /path/to/your-project --cli all`.)*
-
-Universal hook ingestion endpoint for custom CLIs (`agy`, `claude`, `codex`, `gemini`, `generic`):
-```text
-POST http://127.0.0.1:4173/api/v1/hooks/:cli
-```
-
----
-
-## Directory Structure
-
-```text
-VirtualOfficeAI/
-├── assets/
-│   └── virtual-office-logo.svg  # Project emblem & banner logo
-├── docs/
-│   └── USER_GUIDE.md            # Detailed Indonesian user guide
-├── packages/
-│   ├── shared/                  # Shared types, Secret Redactor, 0-token Mapper, & CLI Adapters
-│   ├── server/                  # Bridge Server (4173), Orchestrator, Replay API, & Monitor (4174)
-│   └── web/                     # Fullscreen Pixel Canvas 2D, Floating HUD, Reader, & Lo-Fi Audio
-├── office/
-│   ├── roles.json               # 5 default roles + custom hired roles
-│   └── map.json                 # Office zone & layout metadata
-├── scripts/
-│   ├── vo-hook.mjs              # Fail-open hook forwarder (120ms timeout, 0 token)
-│   ├── start-office.mjs         # 1-command launcher (npm run office)
-│   └── vo-install.mjs           # Cross-project installer (npm run vo:install)
-└── .agents/
-    ├── hooks.json               # Antigravity lifecycle observer hooks
-    └── skills/vo-role-*         # Role SOPs (owner, pm, frontend, backend, qa)
-```
+*(Multi-CLI hook installer: `npm run vo:install -- /path/to/your-project --cli all`, or send hooks directly to `POST http://127.0.0.1:4173/api/v1/hooks/:cli`.)*
 
 ---
 
@@ -150,11 +97,13 @@ VirtualOfficeAI/
 ```bash
 npm run typecheck   # TypeScript check across shared, server, and web
 npm run build       # Production build for all workspaces
-npm run test:m1     # Integration & security tests (hooks, redaction, CSWSH, roles, replay, multi-CLI)
+npm run test:m1     # Integration, SQLite persistence, Smart Router & security tests
 ```
 
 ---
 
-## Privacy & Asset Licensing
+## License
 
-- Local audio files (`assets/audio/*.mp3|wav|ogg`), runtime logs (`.vo-data/`), and third-party commercial asset packs (`assets/ModernOffice2DProps_v1.0/`) are excluded via `.gitignore`.
+This project is licensed under the **[MIT License](LICENSE)**.
+
+- **Excluded third-party & local files**: Local audio files (`assets/audio/*.mp3|wav|ogg`), runtime SQLite/logs (`.vo-data/`), and optional commercial sprite packs (`assets/ModernOffice2DProps_v1.0/`) are excluded via `.gitignore` and are not covered by the repository's MIT License.
