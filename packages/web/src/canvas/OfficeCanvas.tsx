@@ -24,6 +24,12 @@ import {
   drawPixelSpeechBubble,
   type FacingDir
 } from "./pixelSprites";
+import {
+  pickBanter,
+  pickServerCheckLine,
+  SERVER_CHECK_SPOT,
+  SOCIAL_PAIR_SPOTS
+} from "./idleSocial";
 
 interface OfficeCanvasProps {
   roles: RoleProfile[];
@@ -41,13 +47,27 @@ interface AgentMotion {
   x: number;
   y: number;
   facing: FacingDir;
+  arrivalFacing: FacingDir;
   path: GridPoint[];
   walkPhase: number;
   hasCoffee: boolean;
+  idleChatText: string | null;
+  idleChatUntil: number;
+  socialBusyUntil: number;
   lastState: AgentState;
   lastTargetRole: string | null;
   nextIdleRoamAt: number;
   returningFromHandoffAt: number | null;
+}
+
+interface ActiveSocialSession {
+  kind: "pair" | "server_check";
+  roleA: string;
+  roleB?: string;
+  lineA: string;
+  lineB?: string;
+  phase: "walking" | "speakA" | "speakB";
+  phaseUntil: number;
 }
 
 interface FlyingTicket {
@@ -95,6 +115,8 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
   const motionsRef = useRef<Map<string, AgentMotion>>(new Map());
   const ticketsRef = useRef<FlyingTicket[]>([]);
   const particlesRef = useRef<Particle[]>([]);
+  const socialSessionRef = useRef<ActiveSocialSession | null>(null);
+  const nextSocialAtRef = useRef<number>(performance.now() + 3500);
   const [hoveredRoleId, setHoveredRoleId] = useState<string | null>(null);
   const [hoveredServerRack, setHoveredServerRack] = useState(false);
 
@@ -114,12 +136,16 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
           x: home.x,
           y: home.y,
           facing: "down",
+          arrivalFacing: "down",
           path: [],
           walkPhase: 0,
           hasCoffee: false,
+          idleChatText: null,
+          idleChatUntil: 0,
+          socialBusyUntil: 0,
           lastState: agent.state,
           lastTargetRole: agent.targetRoleId,
-          nextIdleRoamAt: now + 5000 + Math.random() * 7000,
+          nextIdleRoamAt: now + 7000 + Math.random() * 8000,
           returningFromHandoffAt: null
         };
         motions.set(agent.roleId, m);
@@ -127,6 +153,19 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
 
       const stateChanged = m.lastState !== agent.state || m.lastTargetRole !== agent.targetRoleId;
       if (stateChanged) {
+        if (agent.state !== "idle") {
+          // Instant interrupt of any idle small-talk when real work arrives!
+          m.idleChatText = null;
+          m.idleChatUntil = 0;
+          m.socialBusyUntil = 0;
+          m.arrivalFacing = "down";
+          if (
+            socialSessionRef.current &&
+            (socialSessionRef.current.roleA === agent.roleId || socialSessionRef.current.roleB === agent.roleId)
+          ) {
+            socialSessionRef.current = null;
+          }
+        }
         if (agent.state === "talking" && agent.targetRoleId && ROLE_STATIONS[agent.targetRoleId]) {
           // Physical walk toward peer's desk + flying task ticket!
           const targetStation = ROLE_STATIONS[agent.targetRoleId];
@@ -219,31 +258,139 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
       const roleById = new Map(roles.map((r) => [r.roleId, r]));
       const agentByRoleId = new Map(agents.map((a) => [a.roleId, a]));
 
+      // Idle Social Interactions Director (0 Token: Pantry/Meeting small-talk & Server Rack check)
+      if (!reducedMotion) {
+        const curSocial = socialSessionRef.current;
+        if (curSocial) {
+          const mA = motionsRef.current.get(curSocial.roleA);
+          const mB = curSocial.roleB ? motionsRef.current.get(curSocial.roleB) : null;
+          const agA = agentByRoleId.get(curSocial.roleA);
+          const agB = curSocial.roleB ? agentByRoleId.get(curSocial.roleB) : null;
+
+          if (!mA || !agA || agA.state !== "idle" || (curSocial.roleB && (!mB || !agB || agB.state !== "idle"))) {
+            socialSessionRef.current = null;
+          } else if (curSocial.phase === "walking") {
+            const bothArrived = mA.path.length === 0 && (!mB || mB.path.length === 0);
+            if (bothArrived) {
+              curSocial.phase = "speakA";
+              curSocial.phaseUntil = now + 2800;
+              mA.idleChatText = curSocial.lineA;
+              mA.idleChatUntil = curSocial.phaseUntil;
+            }
+          } else if (curSocial.phase === "speakA" && now >= curSocial.phaseUntil) {
+            mA.idleChatText = null;
+            if (curSocial.kind === "pair" && mB && curSocial.lineB) {
+              curSocial.phase = "speakB";
+              curSocial.phaseUntil = now + 2800;
+              mB.idleChatText = curSocial.lineB;
+              mB.idleChatUntil = curSocial.phaseUntil;
+            } else {
+              socialSessionRef.current = null;
+              nextSocialAtRef.current = now + 7000 + Math.random() * 5000;
+            }
+          } else if (curSocial.phase === "speakB" && now >= curSocial.phaseUntil) {
+            if (mB) mB.idleChatText = null;
+            socialSessionRef.current = null;
+            nextSocialAtRef.current = now + 7500 + Math.random() * 6000;
+          }
+        } else if (now >= nextSocialAtRef.current) {
+          const idleRoles = agents
+            .filter((a) => {
+              const m = motionsRef.current.get(a.roleId);
+              return a.state === "idle" && m && m.path.length === 0;
+            })
+            .map((a) => a.roleId);
+
+          if (idleRoles.length >= 2 && Math.random() < 0.72) {
+            // Pair Small-Talk at Pantry or Meeting Table
+            const shuffled = idleRoles.slice().sort(() => Math.random() - 0.5);
+            const roleA = shuffled[0];
+            const roleB = shuffled[1];
+            const mA = motionsRef.current.get(roleA)!;
+            const mB = motionsRef.current.get(roleB)!;
+            const spot = SOCIAL_PAIR_SPOTS[Math.floor(Math.random() * SOCIAL_PAIR_SPOTS.length)];
+            const banter = pickBanter(roleA, roleB);
+
+            mA.path = findPath(pixelToTile(mA.x, mA.y), spot.spotA);
+            mA.arrivalFacing = spot.facingA;
+            mA.hasCoffee = spot.withCoffee;
+            mA.socialBusyUntil = now + 14000;
+
+            mB.path = findPath(pixelToTile(mB.x, mB.y), spot.spotB);
+            mB.arrivalFacing = spot.facingB;
+            mB.hasCoffee = spot.withCoffee;
+            mB.socialBusyUntil = now + 14000;
+
+            socialSessionRef.current = {
+              kind: "pair",
+              roleA,
+              roleB,
+              lineA: banter.a,
+              lineB: banter.b,
+              phase: "walking",
+              phaseUntil: now + 10000
+            };
+          } else if (idleRoles.length >= 1) {
+            // Server Rack inspection (prefer backend or qa)
+            const inspector =
+              idleRoles.find((r) => r === "backend" || r === "qa") ??
+              idleRoles[Math.floor(Math.random() * idleRoles.length)];
+            const mA = motionsRef.current.get(inspector)!;
+            mA.path = findPath(pixelToTile(mA.x, mA.y), SERVER_CHECK_SPOT.tile);
+            mA.arrivalFacing = SERVER_CHECK_SPOT.facing;
+            mA.hasCoffee = false;
+            mA.socialBusyUntil = now + 11000;
+            socialSessionRef.current = {
+              kind: "server_check",
+              roleA: inspector,
+              lineA: pickServerCheckLine(),
+              phase: "walking",
+              phaseUntil: now + 8000
+            };
+          } else {
+            nextSocialAtRef.current = now + 5000;
+          }
+        }
+      }
+
       // Update motion, idle coffee breaks, & typing sparks
       for (const agent of agents) {
         const station = ROLE_STATIONS[agent.roleId];
         const m = motionsRef.current.get(agent.roleId);
         if (!station || !m) continue;
 
+        if (m.idleChatText && now >= m.idleChatUntil) {
+          m.idleChatText = null;
+        }
+
         // Return to desk after handoff chat finishes
         if (m.returningFromHandoffAt && now >= m.returningFromHandoffAt && m.path.length === 0) {
           m.path = findPath(pixelToTile(m.x, m.y), station.seatTile);
+          m.arrivalFacing = "down";
           m.returningFromHandoffAt = null;
         }
 
-        // Idle life: stroll to Pantry / Coffee Corner or Meeting Lounge occasionally
-        if (agent.state === "idle" && m.path.length === 0 && !reducedMotion && now >= m.nextIdleRoamAt) {
+        // Idle life: stroll to Pantry / Coffee Corner or back to desk when not in a social chat
+        if (
+          agent.state === "idle" &&
+          m.path.length === 0 &&
+          !reducedMotion &&
+          now >= m.nextIdleRoamAt &&
+          now >= m.socialBusyUntil
+        ) {
           const curTile = pixelToTile(m.x, m.y);
           const atHome = curTile.col === station.seatTile.col && curTile.row === station.seatTile.row;
           if (atHome) {
             const spot = IDLE_SPOTS[Math.floor(Math.random() * IDLE_SPOTS.length)];
             m.path = findPath(curTile, spot);
+            m.arrivalFacing = "down";
             m.hasCoffee = spot.col >= 26;
           } else {
             m.path = findPath(curTile, station.seatTile);
+            m.arrivalFacing = "down";
             m.hasCoffee = false;
           }
-          m.nextIdleRoamAt = now + 9000 + Math.random() * 9000;
+          m.nextIdleRoamAt = now + 10000 + Math.random() * 9000;
         }
 
         // Step along A* path
@@ -265,7 +412,7 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
             m.y = nextPx.y;
             m.path.shift();
             if (m.path.length === 0) {
-              m.facing = "down";
+              m.facing = m.arrivalFacing;
             }
           } else {
             m.x += (dx / dist) * step;
@@ -384,11 +531,15 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
       }
       ticketsRef.current = aliveTickets;
 
-      // Layer 4: Speech Bubbles on top
+      // Layer 4: Speech Bubbles on top (work speech OR 0-token idle banter)
       for (const agent of agents) {
         const m = motionsRef.current.get(agent.roleId);
         if (!m) continue;
-        drawPixelSpeechBubble(ctx, m.x, m.y, agent.speechText, agent.state);
+        if (agent.state !== "idle" && agent.speechText) {
+          drawPixelSpeechBubble(ctx, m.x, m.y, agent.speechText, agent.state, false);
+        } else if (agent.state === "idle" && m.idleChatText) {
+          drawPixelSpeechBubble(ctx, m.x, m.y, m.idleChatText, "idle", true);
+        }
       }
 
       ctx.restore();

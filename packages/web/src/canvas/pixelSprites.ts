@@ -192,11 +192,12 @@ export function drawPixelSpeechBubble(
   x: number,
   y: number,
   text: string | null,
-  state: AgentState
+  state: AgentState,
+  isIdleBanter = false
 ) {
-  if (!text || state === "idle") return;
+  if (!text || (state === "idle" && !isIdleBanter)) return;
   const clipped = text.length > 32 ? `${text.slice(0, 31)}...` : text;
-  const meta = getStateMeta(state);
+  const borderColor = isIdleBanter ? "#64748B" : getStateMeta(state).fg;
 
   ctx.save();
   ctx.font = "600 11px ui-monospace, SFMono-Regular, Menlo, monospace";
@@ -209,16 +210,16 @@ export function drawPixelSpeechBubble(
   // Pixel box with crisp shadow
   ctx.fillStyle = "rgba(15, 23, 42, 0.22)";
   ctx.fillRect(bx + 3, by + 3, bw, bh);
-  ctx.fillStyle = "#FFFFFF";
+  ctx.fillStyle = isIdleBanter ? "#FFFBEB" : "#FFFFFF";
   ctx.fillRect(bx, by, bw, bh);
-  ctx.strokeStyle = meta.fg;
+  ctx.strokeStyle = borderColor;
   ctx.lineWidth = 2;
   ctx.strokeRect(bx, by, bw, bh);
 
   // Tail
-  ctx.fillStyle = "#FFFFFF";
+  ctx.fillStyle = isIdleBanter ? "#FFFBEB" : "#FFFFFF";
   ctx.fillRect(Math.round(x - 4), by + bh, 8, 5);
-  ctx.fillStyle = meta.fg;
+  ctx.fillStyle = borderColor;
   ctx.fillRect(Math.round(x - 5), by + bh, 2, 5);
   ctx.fillRect(Math.round(x + 3), by + bh, 2, 5);
   ctx.fillRect(Math.round(x - 3), by + bh + 5, 6, 2);
