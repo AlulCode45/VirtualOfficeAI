@@ -15,6 +15,7 @@ import type { OfficeTheme } from "./canvas/officeAtmosphere";
 import { soundEngine, type LocalAudioTrack } from "./audio/soundEngine";
 import { HireRoleModal, MissionModal } from "./components/RoleModals";
 import { FormattedOutput } from "./components/FormattedOutput";
+import { GuideModal } from "./components/GuideModal";
 
 const ROLE_ICON: Record<string, string> = {
   owner: "OW",
@@ -35,6 +36,7 @@ export const App: React.FC = () => {
   const [showAudio, setShowAudio] = useState(false);
   const [showHire, setShowHire] = useState(false);
   const [showMission, setShowMission] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
   const [cardTab, setCardTab] = useState<"task" | "train">("task");
   const [skillDraft, setSkillDraft] = useState("");
   const [skillSaving, setSkillSaving] = useState(false);
@@ -76,6 +78,7 @@ export const App: React.FC = () => {
         setShowAudio(false);
         setShowHire(false);
         setShowMission(false);
+        setShowGuide(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -525,6 +528,25 @@ export const App: React.FC = () => {
           aria-label="Toggle Reduced Motion"
         >
           <span className="orb-icon">&#9208;</span>
+        </button>
+
+        <button
+          type="button"
+          className={`hud-orb ${showGuide ? "orb-active" : ""}`}
+          onClick={() => {
+            setShowGuide((v) => !v);
+            setSelectedRoleId(null);
+            setShowFeed(false);
+            setShowServerRack(false);
+            setShowAudio(false);
+            setShowHire(false);
+            setShowMission(false);
+          }}
+          title="Panduan & Dokumentasi Penggunaan"
+          aria-label="Open User Guide"
+        >
+          <span className="orb-icon">?</span>
+          <span className="orb-label">Guide</span>
         </button>
       </div>
 
@@ -1010,6 +1032,8 @@ export const App: React.FC = () => {
           onDispatched={() => setShowServerRack(true)}
         />
       )}
+
+      {showGuide && <GuideModal onClose={() => setShowGuide(false)} />}
 
       {/* HUD Bottom-Center: Floating Game Party Dock */}
       <nav className="hud-party-dock" aria-label="Pilih Karakter Agent">
