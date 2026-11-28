@@ -7,7 +7,8 @@
  *   npm run office
  *   node scripts/start-office.mjs [--workspace /path/to/project]
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -32,6 +33,14 @@ let workspaceRoot = REPO_ROOT;
 const wsIdx = argv.indexOf("--workspace");
 if (wsIdx !== -1 && argv[wsIdx + 1]) {
   workspaceRoot = path.resolve(argv[wsIdx + 1]);
+  fs.mkdirSync(workspaceRoot, { recursive: true });
+  const targetHooks = path.join(workspaceRoot, ".agents", "hooks.json");
+  if (!fs.existsSync(targetHooks)) {
+    console.log(`[AUTO-SETUP] Memasang hook & role skills ke ${workspaceRoot}...`);
+    spawnSync("node", [path.join(REPO_ROOT, "scripts", "vo-install.mjs"), workspaceRoot], {
+      stdio: "inherit"
+    });
+  }
 }
 
 const env = { ...process.env, VO_WORKSPACE_ROOT: workspaceRoot };

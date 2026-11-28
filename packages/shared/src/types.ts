@@ -128,6 +128,8 @@ export interface AgyHookPayload {
 }
 
 export interface OfficeSnapshot {
+  workspaceName?: string;
+  workspaceRoot?: string;
   roles: RoleProfile[];
   agents: AgentRuntimeState[];
   recentEvents: OfficeEvent[];

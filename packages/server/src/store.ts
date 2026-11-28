@@ -218,6 +218,8 @@ export class OfficeStore {
 
   public getSnapshot(): OfficeSnapshot {
     return {
+      workspaceName: path.basename(this.workspaceRoot),
+      workspaceRoot: this.workspaceRoot,
       roles: this.roles,
       agents: Array.from(this.agents.values()),
       recentEvents: this.recentEvents.slice(-100),
