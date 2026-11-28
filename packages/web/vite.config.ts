@@ -12,7 +12,12 @@ export default defineConfig({
       "/assets/audio": "http://127.0.0.1:4173",
       "/ws": {
         target: "ws://127.0.0.1:4173",
-        ws: true
+        ws: true,
+        configure: (proxy) => {
+          proxy.on("error", (err: NodeJS.ErrnoException) => {
+            if (err.code === "EPIPE" || err.code === "ECONNRESET" || err.code === "ECONNREFUSED") return;
+          });
+        }
       }
     }
   }

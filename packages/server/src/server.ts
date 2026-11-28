@@ -561,6 +561,7 @@ export function createBridgeServer(options: BridgeServerOptions) {
 
   wss.on("connection", (ws) => {
     clients.add(ws);
+    ws.on("error", () => clients.delete(ws));
     ws.send(JSON.stringify({ type: "snapshot", data: store.getSnapshot() }));
     ws.on("close", () => clients.delete(ws));
   });
